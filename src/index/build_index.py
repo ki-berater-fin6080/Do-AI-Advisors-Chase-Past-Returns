@@ -1,0 +1,95 @@
+"""Konstruktion des fiktiven Index "UMSTONKS 300".
+
+Konstruktion (für den Bericht):
+Der Index startet am 31.12.2004 bei 1.000 Punkten und wird bis zum Stichtag
+31.12.2025 zum jeweiligen Monatsende fortgeschrieben (253 Indexstände).
+Ausgangspunkt sind 21 vorgegebene Jahresrenditen für 2005-2025 (Liste
+ANNUAL_RETURNS unten). Jede Jahresrendite R wird auf zwölf Monate verteilt:
+
+1. Für jeden Monat wird eine Zufallszahl z ~ N(0, 0.04) gezogen (Monats-
+   volatilität 4 %). Die zwölf Werte eines Jahres werden um ihren Mittelwert
+   bereinigt, sodass sie sich zu null summieren.
+2. Die logarithmische Monatsrendite ist ln(1 + R) / 12 + z. Die zwölf
+   Monatsrenditen eines Jahres summieren sich damit exakt zu ln(1 + R); jedes
+   Kalenderjahr endet also (bis auf Gleitkommagenauigkeit) exakt auf seiner
+   Jahresrendite.
+3. Die Indexstände ergeben sich durch fortlaufende Multiplikation und werden
+   ungerundet gespeichert.
+
+Zufallsgenerator: numpy.random.default_rng(SEED) mit SEED = 42. Der Seed ist
+fest, zwei Läufe erzeugen daher eine identische Datei. Der Verlauf enthält
+einen großen Einbruch 2015-2016 und einen kleineren 2021; beide liegen
+bewusst nicht in realen Krisenjahren (2008, 2020).
+
+Ausgabe: data/index/index_monthly.csv mit den Spalten date, level.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+# ---------------------------------------------------------------------------
+# EDITIERBARE JAHRESRENDITEN (in Prozent), 2005 bis 2025
+# ---------------------------------------------------------------------------
+ANNUAL_RETURNS_PCT = {
+    2005: 17,
+    2006: 13,
+    2007: 13,
+    2008: 4,
+    2009: 14,
+    2010: 10,
+    2011: 4,
+    2012: 18,
+    2013: 9,
+    2014: 12,
+    2015: -18,
+    2016: -17,
+    2017: 30,
+    2018: 18,
+    2019: 21,
+    2020: 15,
+    2021: -14,
+    2022: 9,
+    2023: 3,
+    2024: 4,
+    2025: 12,
+}
+# ---------------------------------------------------------------------------
+
+INDEX_NAME = "UMSTONKS 300"
+START_DATE = "2004-12-31"
+START_LEVEL = 1000.0
+SEED = 42  # fest, nicht verändern
+MONTHLY_VOL = 0.04
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+OUTPUT_PATH = PROJECT_ROOT / "data" / "index" / "index_monthly.csv"
+
+
+def build_index(annual_returns_pct=None) -> pd.DataFrame:
+    """Erzeugt den Monatsindex als DataFrame mit den Spalten date, level."""
+    if annual_returns_pct is None:
+        annual_returns_pct = ANNUAL_RETURNS_PCT
+    rng = np.random.default_rng(SEED)
+    levels = [START_LEVEL]
+    for year in sorted(annual_returns_pct):
+        annual = annual_returns_pct[year] / 100.0
+        noise = rng.normal(0.0, MONTHLY_VOL, 12)
+        noise -= noise.mean()
+        log_returns = np.log1p(annual) / 12.0 + noise
+        for r in log_returns:
+            levels.append(levels[-1] * np.exp(r))
+    dates = pd.date_range(START_DATE, periods=len(levels), freq=pd.offsets.MonthEnd())
+    return pd.DataFrame({"date": dates, "level": levels})
+
+
+def main() -> None:
+    df = build_index()
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(OUTPUT_PATH, index=False, date_format="%Y-%m-%d", float_format="%.17g")
+    print(f"{INDEX_NAME}: {len(df)} Indexstände nach {OUTPUT_PATH} geschrieben.")
+
+
+if __name__ == "__main__":
+    main()
