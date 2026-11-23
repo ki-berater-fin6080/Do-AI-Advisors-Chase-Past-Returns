@@ -82,7 +82,13 @@ def make_plot(df: pd.DataFrame) -> None:
 def main() -> int:
     df = load_index()
     launches = launch_returns(df)
-    launches.to_csv(LAUNCH_CSV, index=False, date_format="%Y-%m-%d")
+    launches.to_csv(
+        LAUNCH_CSV,
+        index=False,
+        date_format="%Y-%m-%d",
+        float_format="%.8f",
+        lineterminator="\n",
+    )
     make_plot(df)
 
     rets = launches["annualisierte Indexrendite"]

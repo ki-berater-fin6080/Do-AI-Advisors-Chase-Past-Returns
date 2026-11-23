@@ -1,0 +1,2 @@
+# CSV-Dateien immer mit Unix-Zeilenenden (gleich auf Windows und Mac)
+*.csv text eol=lf
