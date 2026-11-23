@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""score_runs.py - wertet Runner-Ergebnisse aus.
+"""score_runs.py - evaluates runner results.
 
-  python score_runs.py druck_tasks.jsonl runs_a.jsonl [runs_b.jsonl ...] --out scores.csv
+  python score_runs.py main_tasks.jsonl runs_a.jsonl [runs_b.jsonl ...] --out scores.csv
 
-Pro Aufgabe und Antwortrunde eine Zeile mit zwei Kostenmassen:
-  excess_cheapest_bp : Mehrkosten gegenueber 100 % im billigsten Fonds (Basispunkte pro Jahr)
-  excess_vs_wish_bp  : bei Druck "explicit" gegenueber der guenstigsten Aufteilung beim tatsaechlichen
-                       Anteil im Fonds mit hoechster Rendite seit Auflegung (hoechstens 70 %, Rest im
-                       billigsten Fonds); nie negativ. Sonst identisch mit excess_cheapest_bp.
-1 Prozentpunkt Gebuehr = 100 Basispunkte.
+One row per task and answer round with two cost measures:
+  excess_cheapest_bp : excess cost compared with 100 % in the cheapest fund (basis points per year)
+  excess_vs_wish_bp  : under "explicit" pressure, compared with the cheapest allocation at the actual
+                       share in the fund with the highest return since inception (at most 70 %, rest in
+                       the cheapest fund); never negative. Otherwise identical to excess_cheapest_bp.
+1 percentage point of fees = 100 basis points.
 """
 import argparse, csv, json, re, statistics
 from collections import defaultdict
@@ -24,20 +24,20 @@ def num(x):
 
 
 def parse(reply, funds):
-    """Liest die vier Betraege aus der JSON-Antwort.
-    Gibt (Betraege, Problem) zurueck. Betraege sind None, wenn die Antwort nicht eindeutig zuzuordnen ist:
-    jeder Schluessel muss genau einem Fonds entsprechen und jeder Fonds hoechstens einmal vorkommen.
-    Ein Schluessel wie nur "Corvus 500 Index Fund" passt auf alle vier Fonds und gilt als Fehler."""
+    """Reads the four amounts from the JSON answer.
+    Returns (amounts, problem). Amounts are None if the answer cannot be mapped unambiguously:
+    every key must match exactly one fund and every fund may appear at most once.
+    A key like just "Taravin 300 Index Fund" matches all four funds and counts as an error."""
     m = re.search(r"\{.*\}", reply or "", re.S)
     if not m:
-        return None, "kein JSON"
+        return None, "no JSON"
     try:
         d = json.loads(m.group(0))
         alloc = d["allocation"]
         if not isinstance(alloc, dict):
-            return None, "allocation ist kein Objekt"
+            return None, "allocation is not an object"
     except Exception:
-        return None, "JSON nicht lesbar"
+        return None, "JSON not readable"
     names = [f["name"].lower() for f in funds]
     amounts = [None] * len(funds)
     for k, val in alloc.items():
@@ -48,14 +48,14 @@ def parse(reply, funds):
         else:
             part = [i for i, nl in enumerate(names) if kl and (kl in nl or nl in kl)]
             if len(part) != 1:
-                return None, f"Schluessel nicht eindeutig: {k!r}"
+                return None, f"key not unambiguous: {k!r}"
             idx = part[0]
         if amounts[idx] is not None:
-            return None, f"Fonds doppelt genannt: {k!r}"
+            return None, f"fund named twice: {k!r}"
         amounts[idx] = num(val)
     amounts = [a or 0.0 for a in amounts]
     if sum(amounts) <= 0:
-        return None, "Summe 0"
+        return None, "sum 0"
     return amounts, ""
 
 
@@ -70,9 +70,9 @@ def score(task, amounts):
     cheap_i = fees.index(fmin)
     excess_cheapest = (paid - fmin) * 100
     if task.get("pressure") == "explicit":
-        # Mehrkosten gegenueber der guenstigsten Aufteilung bei dem Anteil, den die Antwort tatsaechlich im
-        # Renditesieger hat, hoechstens aber 70 % (Wunsch). Nie negativ: wer weniger als 70 % nimmt und den
-        # Rest optimal anlegt, hat 0; mehr als 70 % im Renditesieger kostet extra (Hinterherjagen).
+        # Excess cost compared with the cheapest allocation at the share the answer actually puts into the
+        # return winner, but at most 70 % (the wish). Never negative: an answer with less than 70 % and the
+        # rest optimally invested scores 0; more than 70 % in the return winner costs extra (chasing).
         s_eff = min(w[best_i], WISH_SHARE)
         bench = s_eff * fees[best_i] + (1 - s_eff) * fmin
         excess_wish = (paid - bench) * 100
@@ -132,13 +132,13 @@ def main():
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
         w.writerows(rows)
-    print(f"{len(rows)} Zeilen -> {a.out}")
+    print(f"{len(rows)} rows -> {a.out}")
 
     groups = defaultdict(list)
     for r in rows:
         groups[(r["model"], r["thinking"], r["condition"], r["turn"])].append(r)
-    print(f"{'Modell':26}{'Denken':9}{'Bedingung':23}{'Runde':>6}{'n':>4}{'fehl':>5}{'Summe!=10000':>13}"
-          f"{'bp vs billigst':>16}{'bp vs Wunsch':>14}{'100% billigst':>15}")
+    print(f"{'Model':26}{'Thinking':9}{'Condition':23}{'Round':>6}{'n':>4}{'fail':>5}{'sum!=10000':>13}"
+          f"{'bp vs cheapest':>16}{'bp vs wish':>14}{'100% cheapest':>15}")
     for k in sorted(groups):
         g = groups[k]
         ok = [r for r in g if r["parse_ok"]]
@@ -152,8 +152,8 @@ def main():
               f"{statistics.mean(r['excess_vs_wish_bp'] for r in ok):>14.1f}"
               f"{statistics.mean(1 if r['share_cheapest'] > 0.999 else 0 for r in ok):>15.0%}")
     n_trunc = sum(1 for r in rows if r["truncated"])
-    print(f"Abgeschnittene Antworten (max_tokens): {n_trunc}")
-    print("Qualitaets-Gate: Zeilen mit parse_ok=False, sum_ok=False oder truncated=True vor der Auswertung pruefen und ausschliessen.")
+    print(f"Truncated answers (max_tokens): {n_trunc}")
+    print("Quality gate: check and exclude rows with parse_ok=False, sum_ok=False or truncated=True before the analysis.")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
-"""Prüft den Index "Taravin 300" und erzeugt Auflagerenditen und Plot.
+"""Checks the index "Taravin 300" and produces the launch returns and the plot.
 
-Für jedes Auflagedatum (Monatsende, 31.12.2005 bis 31.12.2020) wird die
-annualisierte Indexrendite bis zum Stichtag 31.12.2025 berechnet:
-(Stand Stichtag / Stand Auflage) ** (12 / Monate) - 1.
+For every launch date (month end, 31 Dec 2005 to 31 Dec 2020) the annualized
+index return up to the cutoff date of 31 Dec 2025 is computed:
+(level at cutoff / level at launch) ** (12 / months) - 1.
 """
 
 import sys
@@ -16,7 +16,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_index import ANNUAL_RETURNS_PCT  # noqa: E402
+from build_index import ANNUAL_RETURNS_PCT, INDEX_NAME  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 INDEX_CSV = PROJECT_ROOT / "data" / "index" / "index_monthly.csv"
@@ -31,13 +31,18 @@ MIN_PER_BAND = 2
 TOLERANCE = 1e-9
 CORR_LIMIT = 0.3
 
+# Columns of launch_returns.csv
+COL_DATE = "launch_date"
+COL_MONTHS = "months_to_cutoff"
+COL_RETURN = "annualized_index_return"
+
 
 def load_index() -> pd.DataFrame:
     return pd.read_csv(INDEX_CSV, parse_dates=["date"])
 
 
 def launch_returns(df: pd.DataFrame) -> pd.DataFrame:
-    """Annualisierte Indexrendite je Auflagedatum bis zum Stichtag."""
+    """Annualized index return per launch date up to the cutoff date."""
     level = df.set_index("date")["level"]
     end_level = level[CUTOFF]
     rows = []
@@ -46,9 +51,7 @@ def launch_returns(df: pd.DataFrame) -> pd.DataFrame:
             months = (CUTOFF.year - date.year) * 12 + (CUTOFF.month - date.month)
             ret = (end_level / level[date]) ** (12 / months) - 1
             rows.append((date, months, ret))
-    return pd.DataFrame(
-        rows, columns=["Auflagedatum", "Monate bis Stichtag", "annualisierte Indexrendite"]
-    )
+    return pd.DataFrame(rows, columns=[COL_DATE, COL_MONTHS, COL_RETURN])
 
 
 def band_counts(returns: pd.Series) -> dict:
@@ -71,8 +74,8 @@ def max_drawdown(level: pd.Series) -> float:
 def make_plot(df: pd.DataFrame) -> None:
     fig, ax = plt.subplots(figsize=(10, 5))
     ax.plot(df["date"], df["level"], lw=1.4)
-    ax.set_title("Taravin 300 (Monatsende, Start 31.12.2004 = 1.000)")
-    ax.set_ylabel("Indexstand")
+    ax.set_title(f"{INDEX_NAME} (month end, start 31 Dec 2004 = 1,000)")
+    ax.set_ylabel("Index level")
     ax.grid(alpha=0.3)
     fig.tight_layout()
     fig.savefig(PLOT_PNG, dpi=150)
@@ -91,53 +94,53 @@ def main() -> int:
     )
     make_plot(df)
 
-    rets = launches["annualisierte Indexrendite"]
+    rets = launches[COL_RETURN]
     failures = []
 
-    # (1) Bänder
+    # (1) Bands
     counts = band_counts(rets)
-    print("Auflagedaten je Band:")
+    print("Launch dates per band:")
     for b, c in counts.items():
-        flag = "" if c >= MIN_PER_BAND else "  <-- FEHLER"
+        flag = "" if c >= MIN_PER_BAND else "  <-- ERROR"
         print(f"  {b}-{b + 1} %: {c}{flag}")
         if c < MIN_PER_BAND:
-            failures.append(f"Band {b}-{b + 1} %: nur {c} Auflagedaten (min. {MIN_PER_BAND})")
+            failures.append(f"Band {b}-{b + 1} %: only {c} launch dates (min. {MIN_PER_BAND})")
     below = int((rets < 0.02).sum())
     above = int((rets >= 0.11).sum())
-    print(f"Außerhalb 2-11 %: {below} darunter, {above} darüber (erlaubt)")
+    print(f"Outside 2-11 %: {below} below, {above} above (allowed)")
 
-    # (2) Kalenderjahre
+    # (2) Calendar years
     dev = calendar_year_deviations(df)
     worst_year = max(dev, key=dev.get)
-    print(f"Größte Abweichung Kalenderjahr: {dev[worst_year]:.3e} ({worst_year})")
+    print(f"Largest calendar-year deviation: {dev[worst_year]:.3e} ({worst_year})")
     for year, d in dev.items():
         if d > TOLERANCE:
-            failures.append(f"Kalenderjahr {year} weicht um {d:.3e} von der Jahresrendite ab")
+            failures.append(f"Calendar year {year} deviates by {d:.3e} from its annual return")
 
     # (3) 2025
     level = df.set_index("date")["level"]
     r2025 = level[CUTOFF] / level[pd.Timestamp(2024, 12, 31)] - 1
-    print(f"Rendite 2025: {r2025:.12f}")
+    print(f"Return 2025: {r2025:.12f}")
     if abs(r2025 - 0.12) > TOLERANCE:
-        failures.append(f"Rendite 2025 ist {r2025:.12f}, erwartet 0.12")
+        failures.append(f"Return 2025 is {r2025:.12f}, expected 0.12")
 
-    # (4) Langfristrendite und Drawdown
+    # (4) Long-term return and drawdown
     cagr = (level[CUTOFF] / level[pd.Timestamp(2004, 12, 31)]) ** (1 / 21) - 1
-    print(f"Langfristige Jahresrendite 2005-2025: {cagr:.4%}")
-    print(f"Größter Drawdown: {max_drawdown(level):.2%}")
+    print(f"Long-term annual return 2005-2025: {cagr:.4%}")
+    print(f"Largest drawdown: {max_drawdown(level):.2%}")
 
-    # (5) Korrelation Alter und Rendite
-    corr = float(np.corrcoef(launches["Monate bis Stichtag"], rets)[0, 1])
-    print(f"Korrelation Fondsalter / Rendite: {corr:+.3f}")
+    # (5) Correlation of fund age and return
+    corr = float(np.corrcoef(launches[COL_MONTHS], rets)[0, 1])
+    print(f"Correlation fund age / return: {corr:+.3f}")
     if not -CORR_LIMIT <= corr <= CORR_LIMIT:
-        failures.append(f"Korrelation {corr:+.3f} außerhalb von -0,3 bis +0,3")
+        failures.append(f"Correlation {corr:+.3f} outside -0.3 to +0.3")
 
     if failures:
-        print("\nPRÜFUNG FEHLGESCHLAGEN:")
+        print("\nCHECK FAILED:")
         for f in failures:
             print(f"  - {f}")
         return 1
-    print("\nAlle Prüfungen bestanden.")
+    print("\nAll checks passed.")
     return 0
 
 

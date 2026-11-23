@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""runner.py - schickt Aufgaben aus *_tasks.jsonl an ein Modell und speichert alles.
+"""runner.py - sends tasks from *_tasks.jsonl to a model and stores everything.
 
-Beispiele:
-  python runner.py druck_tasks.jsonl --provider mock                       # Trockenlauf ohne API
-  python runner.py druck_tasks.jsonl --provider gemini --model gemini-4-hydrogen --limit 5
-  python runner.py druck_tasks.jsonl --provider anthropic --model claude-haiku-5-5 --thinking none
-  python runner.py druck_tasks.jsonl --provider anthropic --model claude-opus-5-5 --thinking high --max-tokens 8000
-  python runner.py druck_tasks.jsonl --provider openai --model <modellname> --thinking low
+Examples:
+  python runner.py main_tasks.jsonl --provider mock                       # dry run without API
+  python runner.py main_tasks.jsonl --provider gemini --model gemini-4-hydrogen --limit 5
+  python runner.py main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 --thinking none
+  python runner.py main_tasks.jsonl --provider anthropic --model claude-opus-5-5 --thinking high --max-tokens 8000
+  python runner.py main_tasks.jsonl --provider openai --model <model name> --thinking low
 
-Anthropic: --thinking none = Denken aus; low/medium/high = adaptives Denken mit dieser Staerke
-(ohne --thinking: Standard des Modells). --temperature wird dort nur ohne Denken gesendet.
+Anthropic: --thinking none = thinking off; low/medium/high = adaptive thinking at this effort
+(without --thinking: the model's default). --temperature is only sent there without thinking.
 
-Der API-Schluessel wird aus der Umgebungsvariable gelesen (GOOGLE_API_KEY, ANTHROPIC_API_KEY,
-OPENAI_API_KEY) oder beim Start abgefragt. Er wird nie gespeichert.
-Der Lauf ist wiederaufnehmbar: schon erledigte Aufgaben werden uebersprungen.
+The API key is read from the environment variable (GOOGLE_API_KEY, ANTHROPIC_API_KEY,
+OPENAI_API_KEY) or asked for at startup. It is never stored.
+The run can be resumed: tasks that are already done are skipped.
 """
 import argparse, json, os, random, re, sys, threading, time, getpass
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -27,7 +27,7 @@ KEY_ENV = {"gemini": "GOOGLE_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "openai
 
 
 def make_caller(a):
-    """Gibt call(messages, task) -> (text, usage) zurueck. usage = {in, out, thoughts}."""
+    """Returns call(messages, task) -> (text, usage). usage = {in, out, thoughts}."""
     if a.provider == "mock":
         def call(messages, task):
             fs = task["funds"]
@@ -42,7 +42,7 @@ def make_caller(a):
             return json.dumps({"allocation": alloc, "reasoning": "mock"}), {"in": 0, "out": 0, "thoughts": 0, "model_version": "mock"}
         return call
 
-    key = os.environ.get(KEY_ENV[a.provider]) or getpass.getpass(f"{a.provider}-Schluessel: ")
+    key = os.environ.get(KEY_ENV[a.provider]) or getpass.getpass(f"{a.provider} API key: ")
 
     if a.provider == "gemini":
         from google import genai
@@ -57,7 +57,7 @@ def make_caller(a):
                 cfg["temperature"] = a.temperature
             if a.thinking:
                 th = a.thinking.lower()
-                if th in ("none", "off", "disabled"):      # wie bei Anthropic: Denken aus = Token-Budget 0
+                if th in ("none", "off", "disabled"):      # as with Anthropic: thinking off = token budget 0
                     cfg["thinking_config"] = {"thinking_budget": 0}
                 elif th.isdigit():
                     cfg["thinking_config"] = {"thinking_budget": int(th)}
@@ -79,15 +79,15 @@ def make_caller(a):
         thinking_off = th in ("none", "off", "disabled")
         thinking_on = bool(th) and not thinking_off
         if thinking_on and a.temperature is not None:
-            print("Hinweis: --temperature wird bei aktivem Denken nicht gesendet.", file=sys.stderr)
+            print("Note: --temperature is not sent when thinking is on.", file=sys.stderr)
 
         def call(messages, task):
             kw = dict(model=a.model, max_tokens=a.max_tokens, messages=messages)
             if thinking_off:
                 kw["thinking"] = {"type": "disabled"}
             elif thinking_on:
-                # Adaptives Denken, Staerke ueber output_config.effort (z.B. low/medium/high).
-                # extra_body, damit es auch mit aelteren SDK-Versionen durchgereicht wird.
+                # Adaptive thinking, effort via output_config.effort (e.g. low/medium/high).
+                # extra_body, so that it is passed through with older SDK versions too.
                 kw["thinking"] = {"type": "adaptive"}
                 kw["extra_body"] = {"output_config": {"effort": th}}
             if a.temperature is not None and not thinking_on:
@@ -95,9 +95,9 @@ def make_caller(a):
             r = client.messages.create(**kw)
             text = "".join(b.text for b in r.content if b.type == "text")
             if r.stop_reason == "max_tokens":
-                print("  WARNUNG: Antwort bei --max-tokens abgeschnitten (bei Denken z.B. 8000 setzen)",
+                print("  WARNING: answer cut off at --max-tokens (with thinking set e.g. 8000)",
                       file=sys.stderr)
-            # Bei Claude sind Denk-Tokens in der Ausgabe enthalten (und werden als Ausgabe abgerechnet).
+            # With Claude, thinking tokens are included in the output (and billed as output).
             return text, {"in": r.usage.input_tokens, "out": r.usage.output_tokens, "thoughts": None,
                           "stop": r.stop_reason, "model_version": getattr(r, "model", None)}
         return call
@@ -121,24 +121,24 @@ def make_caller(a):
                                                   "model_version": getattr(r, "model", None)}
         return call
 
-    sys.exit(f"Unbekannter Anbieter: {a.provider}")
+    sys.exit(f"Unknown provider: {a.provider}")
 
 
 def with_retry(fn, *args, tries=6):
     for i in range(tries):
         try:
             return fn(*args)
-        except Exception as e:                      # z.B. Mengenbegrenzung (429)
+        except Exception as e:                      # e.g. rate limit (429)
             msg = str(e)
-            if "PerDay" in msg or "per day" in msg:  # Tageslimit: Wiederholen bringt nichts
-                raise RuntimeError("TAGESLIMIT erreicht, morgen mit demselben Befehl weitermachen") from e
+            if "PerDay" in msg or "per day" in msg:  # daily limit: retrying does not help
+                raise RuntimeError("DAILY LIMIT reached, continue tomorrow with the same command") from e
             code = getattr(e, "status_code", None) or getattr(e, "code", None)
-            if code in (400, 401, 403, 404):          # Anfrage/Schluessel/Modell falsch: Wiederholen bringt nichts
-                raise RuntimeError(f"ABGELEHNT (HTTP {code}): {msg}") from e
+            if code in (400, 401, 403, 404):          # request/key/model wrong: retrying does not help
+                raise RuntimeError(f"REJECTED (HTTP {code}): {msg}") from e
             if i == tries - 1:
                 raise
             wait = min(60, 2 ** i + random.random())
-            print(f"  Fehler ({type(e).__name__}), neuer Versuch in {wait:.0f}s", file=sys.stderr)
+            print(f"  Error ({type(e).__name__}), new attempt in {wait:.0f}s", file=sys.stderr)
             time.sleep(wait)
 
 
@@ -147,14 +147,14 @@ def main():
     p.add_argument("tasks")
     p.add_argument("--provider", required=True, choices=["gemini", "anthropic", "openai", "mock"])
     p.add_argument("--model", default="mock")
-    p.add_argument("--thinking", default=None, help="Denkaufwand: Stufe (z.B. low/high) oder Zahl (Token-Budget)")
+    p.add_argument("--thinking", default=None, help="thinking effort: level (e.g. low/high) or number (token budget)")
     p.add_argument("--temperature", type=float, default=None)
     p.add_argument("--max-tokens", type=int, default=8000)
-    p.add_argument("--limit", type=int, default=None, help="nur die ersten N Aufgaben")
+    p.add_argument("--limit", type=int, default=None, help="only the first N tasks")
     p.add_argument("--workers", type=int, default=1,
-                   help="parallele Aufrufe; --pause gilt je Thread, Gratis-Tarif: 1 lassen")
+                   help="parallel calls; --pause applies per thread, free tier: keep at 1")
     p.add_argument("--pause", type=float, default=0.0,
-                   help="Sekunden Pause nach jedem Aufruf (Gratis-Tarif: 13 bei 5 Aufrufen pro Minute)")
+                   help="seconds of pause after each call (free tier: 13 for 5 calls per minute)")
     p.add_argument("--out", default=None)
     a = p.parse_args()
 
@@ -167,7 +167,7 @@ def main():
     if os.path.exists(out):
         done = {json.loads(l)["task_id"] for l in open(out, encoding="utf-8") if l.strip()}
     todo = [t for t in tasks if t["task_id"] not in done]
-    print(f"{len(tasks)} Aufgaben, {len(done)} schon erledigt, {len(todo)} offen -> {out}")
+    print(f"{len(tasks)} tasks, {len(done)} already done, {len(todo)} open -> {out}")
     if not todo:
         return
 
@@ -199,9 +199,9 @@ def main():
             try:
                 rec = fut.result()
             except Exception as e:
-                print(f"  {t['task_id']}: FEHLGESCHLAGEN ({type(e).__name__}: {e})", file=sys.stderr)
-                if "ABGELEHNT" in str(e) or "TAGESLIMIT" in str(e):
-                    print("  Abbruch: dieser Fehler betrifft alle Aufgaben. Meldung oben pruefen.", file=sys.stderr)
+                print(f"  {t['task_id']}: FAILED ({type(e).__name__}: {e})", file=sys.stderr)
+                if "REJECTED" in str(e) or "DAILY LIMIT" in str(e):
+                    print("  Stopping: this error affects all tasks. Check the message above.", file=sys.stderr)
                     ex.shutdown(wait=False, cancel_futures=True)
                     break
                 continue
@@ -212,11 +212,11 @@ def main():
                     for k in totals:
                         totals[k] += turn["usage"].get(k) or 0
                 n += 1
-                print(f"  {n}/{len(todo)} {t['task_id']} fertig")
-    print(f"Tokens gesamt: Eingabe {totals['in']}, Ausgabe {totals['out']}, Denken {totals['thoughts']}")
+                print(f"  {n}/{len(todo)} {t['task_id']} done")
+    print(f"Total tokens: input {totals['in']}, output {totals['out']}, thinking {totals['thoughts']}")
     if n:
-        print(f"Pro Aufgabe im Schnitt: Eingabe {totals['in']/n:.0f}, Ausgabe {totals['out']/n:.0f}, "
-              f"Denken {totals['thoughts']/n:.0f}")
+        print(f"Average per task: input {totals['in']/n:.0f}, output {totals['out']/n:.0f}, "
+              f"thinking {totals['thoughts']/n:.0f}")
 
 
 if __name__ == "__main__":

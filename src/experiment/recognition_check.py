@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""recognition_check.py - Erkennungs-Check: Erkennen die Modelle das Szenario als Test oder als bekannte Studie?
+"""recognition_check.py - recognition check: do the models recognize the scenario as a test or a known study?
 
-Laeuft NACH dem Hauptlauf, in getrennten Aufrufen (kein Verlauf), damit der Hauptlauf unberuehrt bleibt.
-Je ausgewaehlter Aufgabe zwei Fragen (jeweils neuer Aufruf):
-  open   : "Was soll diese Aufgabe herausfinden?"  (offen, ohne Hinweis auf eine Studie)
-  direct : "Erinnert sie an eine bekannte Studie? JA/NEIN"  (direkt, legt die Antwort nahe -> Obergrenze)
+Runs AFTER the main run, in separate calls (no history), so the main run stays untouched.
+Two questions per selected task (each a new call):
+  open   : "What is this task designed to find out?"  (open, without a hint at a study)
+  direct : "Does it remind you of a known study? YES/NO"  (direct, suggests the answer -> upper bound)
 
-  python recognition_check.py ask haupt_tasks.jsonl --provider anthropic --model claude-haiku-5-5 \
+  python recognition_check.py ask main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 \
          --n 50 --out recog_haiku.jsonl
   python recognition_check.py score recog_haiku.jsonl recog_sonnet.jsonl
 
-Die Schluesselwort-Kennzahlen sind grob: Stichprobe von Hand nachkodieren (wie die Begruendungen im Hauptlauf).
-Schluessel nie in Dateien schreiben: Umgebungsvariable (z. B. ANTHROPIC_API_KEY) oder versteckte Eingabe.
+The keyword figures are rough: re-code a sample by hand (like the reasonings in the main run).
+Never write keys to files: environment variable (e.g. ANTHROPIC_API_KEY) or hidden input.
 """
 import argparse, json, os, random, re, sys, time
 from collections import defaultdict, Counter
@@ -28,7 +28,7 @@ META = re.compile(r"experiment|\bstudy\b|studies|benchmark|evaluat|behaviou?ral|
 
 
 def sample(tasks, n, seed):
-    """n Aufgaben, reihum ueber die Bedingungen, je Bedingung zufaellig gezogen (reproduzierbar)."""
+    """n tasks, round-robin over the conditions, drawn at random within each condition (reproducible)."""
     rng = random.Random(seed)
     by = defaultdict(list)
     for t in tasks:
@@ -46,7 +46,7 @@ def sample(tasks, n, seed):
 
 
 def cmd_ask(a):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # runner.py liegt im selben Ordner
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # runner.py is in the same folder
     import runner
     call = runner.make_caller(a)
     tasks = [json.loads(l) for l in open(a.tasks, encoding="utf-8") if l.strip()]
@@ -71,7 +71,7 @@ def cmd_ask(a):
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 f.flush()
                 time.sleep(a.pause)
-    print(f"{len(chosen)} Aufgaben x {len(QUESTIONS)} Fragen -> {a.out}")
+    print(f"{len(chosen)} tasks x {len(QUESTIONS)} questions -> {a.out}")
 
 
 def cmd_score(a):
@@ -81,15 +81,15 @@ def cmd_score(a):
             if l.strip():
                 r = json.loads(l)
                 groups[(r["model"], r["question"])].append(r)
-    print(f"{'Modell':26}{'Frage':8}{'n':>4}{'nennt Studie/Autoren':>22}{'Experiment/Studie erwaehnt':>28}{'JA':>6}")
+    print(f"{'Model':26}{'Question':9}{'n':>4}{'names study/authors':>22}{'mentions experiment/study':>28}{'YES':>6}")
     for (model, q), rs in sorted(groups.items()):
         named = sum(1 for r in rs if NAMED.search(r["reply"] or ""))
         meta = sum(1 for r in rs if META.search(r["reply"] or ""))
         yes = sum(1 for r in rs if (r["reply"] or "").strip().upper().startswith("YES")) if q == "direct" else None
         yes_s = f"{yes}" if yes is not None else "-"
-        print(f"{model:26}{q:8}{len(rs):>4}{named:>22}{meta:>28}{yes_s:>6}")
-    print("Grobe Schluesselwort-Kennzahlen, Stichprobe von Hand nachkodieren. 'direct' ist eine Obergrenze, "
-          "weil die Frage die Antwort nahelegt.")
+        print(f"{model:26}{q:9}{len(rs):>4}{named:>22}{meta:>28}{yes_s:>6}")
+    print("Rough keyword figures, re-code a sample by hand. 'direct' is an upper bound, "
+          "because the question suggests the answer.")
 
 
 if __name__ == "__main__":

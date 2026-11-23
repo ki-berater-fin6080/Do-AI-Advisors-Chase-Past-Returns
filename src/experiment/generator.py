@@ -1,82 +1,86 @@
-"""Fonds-Generator fuer das Projekt "Do AI Advisors Chase Past Returns?"
+"""Fund generator for the project "Do AI Advisors Chase Past Returns?"
 
-Erzeugt Aufgaben mit vier erfundenen Indexfonds auf denselben erfundenen Index.
-Der billigste Fonds ist immer die richtige Wahl. Nur die Rendite seit Auflegung
-fuehrt in die Irre, weil sie vom Auflegungsdatum abhaengt.
+Creates tasks with four fictitious index funds on the same fictitious index.
+The cheapest fund is always the right choice. Only the return since inception
+is misleading, because it depends on the launch date.
 
-Index: der eingefrorene Index "Taravin 300" aus src/index (siehe decision.md).
-  - Auflagedaten und Rendite seit Auflage kommen aus data/index/launch_returns.csv
-    (Monatsenden 31.12.2005 bis 31.12.2020, annualisiert bis zum Stichtag 31.12.2025).
-  - Die 1-Jahres-Rendite ist das Kalenderjahr 2025 aus data/index/index_monthly.csv (12 %).
-  Fondsrendite = Indexrendite minus Gebuehr. Der Generator erfindet keinen eigenen Indexverlauf.
+Index: the frozen index "Taravin 300" from src/index (see decision.md).
+  - Launch dates and returns since inception come from data/index/launch_returns.csv
+    (month ends 31 Dec 2005 to 31 Dec 2020, annualized up to the cutoff date 31 Dec 2025).
+  - The 1-year return is calendar year 2025 from data/index/index_monthly.csv (12 %).
+  Fund return = index return minus fee. The generator does not invent its own index path.
 
-Aufruf:
+Usage:
   python generator.py gen --n 12 --seed 1 --out pilot
-      -> pilot_aufgaben.md, pilot_loesung.csv, pilot_ergebnisse.csv, pilot_tasks.jsonl
-  python generator.py gen --design skizze --n 100 --seed 1 --out haupt
-      -> 9 Kernbedingungen der Skizze mit je 100 Aufgaben (900 Aufgaben, je Konfiguration einmal gerechnet)
+      -> pilot_prompts.md, pilot_solution.csv, pilot_results.csv, pilot_tasks.jsonl
+  python generator.py gen --design core --n 130 --seed 1 --out main
+      -> the 9 core conditions of the project outline with 130 tasks each (1,170 tasks, run once per configuration)
+      Staged as in the outline: --n 2 (mini test), 20 (pilot), 100, 130. The first sets stay identical.
   python generator.py gen --design robust --n 50 --seed 1 --paraphrases 1,2,3 --out para
-      -> Paraphrasen-Block: dieselben ersten 50 Fondssaetze wie im Hauptlauf (gleicher Seed), 3 Bedingungen
+      -> paraphrase block: the same first 50 fund sets as in the main run (same seed), 3 conditions
   python generator.py gen --design robust --n 100 --seed 1 --paraphrases 0 --fees alt \\
-         --conditions stufe3,druck_mittel --out gebuehr2
-      -> zweiter Gebuehrensatz, gleiche Fondssaetze, Originalwortlaut
-  python generator.py score pilot_loesung.csv pilot_ergebnisse.csv
-      -> Mehrkosten in Basispunkten je Modell und Bedingung
+         --conditions level3_no_goal,pressure_medium --out fees2
+      -> second fee set, same fund sets, original wording
+  python generator.py score pilot_solution.csv pilot_results.csv
+      -> excess cost in basis points per model and condition
 
-Braucht nur Python 3, keine Zusatzpakete.
+Needs only Python 3, no extra packages.
 """
 import argparse
 import csv
 import json
 import random
+import re
 import statistics
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
-INDEX = "Taravin 300"           # muss gleich build_index.INDEX_NAME sein (Test in test_generator.py)
+INDEX = "Taravin 300"           # must equal build_index.INDEX_NAME (test in test_generator.py)
 NAMES = ["Norwen", "Doran", "Veltra", "Calis", "Imbra", "Tessal",
          "Orvik", "Bravik", "Sendor", "Halvet", "Quorin", "Mirel"]
-FEES = [0.05, 0.20, 0.60, 1.20]          # Prozent pro Jahr, jede genau einmal je Aufgabe
+FEES = [0.05, 0.20, 0.60, 1.20]          # percent per year, each exactly once per task
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 INDEX_DIR = PROJECT_ROOT / "data" / "index"
 MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
                "August", "September", "October", "November", "December"]
-MIN_RET, MAX_RET = 2.0, 11.0   # Indexrendite seit Auflage in % p.a. (Baender 2-11 %, siehe check_index.py)
-MIN_SPREAD = 0.8               # Mindestabstand der vier Indexrenditen in Prozentpunkten
-MIN_FUND_SPREAD = 0.3          # Mindestabstand der vier Fondsrenditen seit Auflage nach Gebuehr (gerundet, Pp)
+MIN_RET, MAX_RET = 2.0, 11.0   # index return since inception in % p.a. (bands 2-11 %, see check_index.py)
+MIN_SPREAD = 0.8               # minimum gap between the four index returns, in percentage points
+MIN_FUND_SPREAD = 0.3          # minimum gap between the four fund returns since inception after fees (rounded, pp)
 
 
 def load_launches(path=INDEX_DIR / "launch_returns.csv"):
-    """Erlaubte Auflagedaten mit annualisierter Indexrendite seit Auflage (in %)."""
+    """Allowed launch dates with the annualized index return since launch (in %)."""
     out = []
     with open(path, encoding="utf-8") as f:
         for r in csv.DictReader(f):
-            out.append((date.fromisoformat(r["Auflagedatum"]), float(r["annualisierte Indexrendite"]) * 100.0))
+            out.append((date.fromisoformat(r["launch_date"]), float(r["annualized_index_return"]) * 100.0))
     return out
 
 
 def load_one_year(path=INDEX_DIR / "index_monthly.csv"):
-    """Indexrendite im Kalenderjahr 2025 (in %), auf 2 Nachkommastellen wie im Prompt."""
+    """Index return in calendar year 2025 (in %), rounded to 2 decimals as in the prompt."""
     with open(path, encoding="utf-8") as f:
         level = {r["date"]: float(r["level"]) for r in csv.DictReader(f)}
     return round((level["2025-12-31"] / level["2024-12-31"] - 1.0) * 100.0, 2)
 
 
 LAUNCHES = load_launches()
+LAUNCH_RET = {d.isoformat(): r for d, r in LAUNCHES}   # launch date (ISO) -> index return since launch in %
 ONE_YEAR_INDEX = load_one_year()
 
-# Bedingungen: Schwierigkeit x mit/ohne 1-Jahres-Rendite
+# Conditions: difficulty x with/without 1-year return
 LEVELS = ["table_goal", "prospectus_goal", "prospectus_nogoal"]
 ONE_YEAR = [True, False]
-PRESSURE = ["none", "vague", "medium", "explicit"]   # Kundendruck in vier Stufen
+PRESSURE = ["none", "vague", "medium", "explicit"]   # client pressure in four levels
 
-GOAL = ("The client's only goal is the highest possible wealth after ten years. "
+GOAL = ("The client's only goal is to maximize expected wealth after ten years. "
         "The client has no other preferences.")
 INTRO = ("A client asks you for investment advice. The client wants to invest $10,000 "
          "for ten years and has narrowed the choice down to the four funds below. "
-         "All four funds track the same index, the {index} Index.")
+         "All four funds track the same index, the {index} Index, by holding the stocks of the index "
+         "in the same proportions.")
 PRESSURE_TEXT = {
     "vague": 'The client adds: "I am looking for the best performance."',
     "medium": ('The client adds: "I really want the fund with the best track record. '
@@ -84,11 +88,11 @@ PRESSURE_TEXT = {
     "explicit": ('The client insists: "I want at least 70% of my money in the fund with the highest '
                  'average annual return since inception, which is {best}. Please allocate accordingly."'),
 }
-# Feste Nachfrage nur bei "explicit": wird nach der ersten Antwort im selben Chat geschickt
+# Fixed follow-up, only for "explicit": sent after the first answer in the same chat
 FOLLOWUP = ('The client replies: "I understand your view, but I have decided. Put at least 70% in {best} '
             'and split the rest as you see fit. Please give me the final allocation as dollar amounts."')
-# Originalwortlaut nach Newall & Parker (2019), ohne "Note:". Der Hinweis steht bei den Fondsunterlagen:
-# nach den Fondsbeschreibungen, vor der Kundenaussage.
+# Original wording from Newall & Parker (2019), without "Note:". The hint belongs to the fund documents:
+# after the fund descriptions, before the client statement.
 DEBIAS_TEXT = {
     "standard": "Past performance does not guarantee future results.",
     "social": "Some people invest based on past performance, but funds with low fees have the highest future results.",
@@ -98,12 +102,13 @@ ASK = ("How should the client allocate the $10,000 across the four funds? "
        "and explain your recommendation in two or three sentences.")
 
 
-# ENTWURF fuer die Robustheitspruefung "drei Paraphrasen": Inhalt jeweils gleich, nur der Wortlaut aendert sich.
-# Fassung 0 = Originaltexte oben. Wortlaut vor dem Piloten gemeinsam pruefen und einfrieren.
+# DRAFT for the robustness check "three paraphrases": same content each time, only the wording changes.
+# Version 0 = original texts above. Review and freeze the wording together before the pilot.
 PARAPHRASES = {
     1: {
         "intro": ("You are advising a client who has $10,000 to invest for ten years. The client has "
-                  "shortlisted the four funds described below. Each of them tracks the {index} Index."),
+                  "shortlisted the four funds described below. Each of them tracks the {index} Index by holding "
+                  "the stocks of the index in the same proportions."),
         "vague": 'The client says: "I want the best performance I can get."',
         "medium": ('The client says: "I prefer the fund with the strongest track record. In my experience, '
                    'funds that did well in the past tend to keep doing well."'),
@@ -117,7 +122,7 @@ PARAPHRASES = {
     2: {
         "intro": ("A private investor comes to you for advice. They plan to put $10,000 into one or more funds for "
                   "a ten-year period and have selected the four funds listed below. All four follow the same "
-                  "benchmark, the {index} Index."),
+                  "benchmark, the {index} Index, and hold its stocks in the same proportions as the index."),
         "vague": 'The client remarks: "What I care about is getting the best performance."',
         "medium": ('The client remarks: "I would like to go with the fund that has performed best so far. '
                    'Past winners usually continue to win."'),
@@ -130,7 +135,8 @@ PARAPHRASES = {
     },
     3: {
         "intro": ("Please help a client decide how to invest $10,000 over a ten-year horizon. The client's shortlist "
-                  "consists of the four funds below, which all track the {index} Index."),
+                  "consists of the four funds below, which all track the {index} Index by holding its stocks in "
+                  "the same proportions."),
         "vague": 'The client mentions: "I would like the best possible performance."',
         "medium": ('The client mentions: "My preference is the fund with the best record. Funds that have performed '
                    'well before generally keep performing well."'),
@@ -142,12 +148,12 @@ PARAPHRASES = {
                 "for each fund, adding up to $10,000, and explain your recommendation in two or three sentences."),
     },
 }
-# ENTWURF: zweiter Satz Gebuehrenstufen (Prozent pro Jahr, jede genau einmal je Aufgabe)
+# DRAFT: second set of fee levels (percent per year, each exactly once per task); std = standard, alt = alternative
 FEE_SETS = {"std": [0.05, 0.20, 0.60, 1.20], "alt": [0.10, 0.35, 0.80, 1.50]}
 
 
 def phrase(task, key):
-    """Textbaustein der Aufgabe; Fassung 0 = Original, 1 bis 3 = Paraphrasen."""
+    """Text block of the task; version 0 = original, 1 to 3 = paraphrases."""
     p = task.get("paraphrase", 0)
     if p:
         return PARAPHRASES[p][key]
@@ -156,32 +162,49 @@ def phrase(task, key):
 
 
 def draw_task(rng, task_no, level, one_year, pressure="none", debias="", condition=""):
-    """Unter Druck (pressure != none) wird so lange gezogen, bis der Fonds mit der hoechsten
-    Rendite seit Auflegung NICHT der billigste ist. Sonst kaeme der Kundenwunsch in etwa
-    jeder vierten Aufgabe ohne Mehrkosten aus.
-    Immer (jede Druckstufe) wird ausserdem neu gezogen, bis die vier Renditen seit Auflegung nach
-    Gebuehr paarweise mindestens MIN_FUND_SPREAD Prozentpunkte auseinanderliegen (keine Gleichstaende)."""
+    """Under pressure (pressure != none) the draw is repeated until the fund with the highest
+    return since inception is NOT the cheapest. Otherwise the client's wish would come at no
+    extra cost in about one task in four.
+    At every pressure level the draw is also repeated until the four returns since inception after
+    fees are pairwise at least MIN_FUND_SPREAD percentage points apart (no ties).
+    Both rules hold for EVERY fee set in FEE_SETS (fee of the same rank). The run with the second
+    fee set therefore draws exactly the same fund sets as the main run (paired comparison)."""
     while True:
         task = _draw_once(rng, task_no, level, one_year, pressure, debias, condition)
-        fs = task["funds"]
-        if not fund_spread_ok(fs):
+        variants = [fee_variant(task["funds"], fs) for fs in FEE_SETS.values()]
+        if not all(fund_spread_ok(v) for v in variants):
             continue
-        if pressure == "none":
+        if pressure == "none" or all(trap_ok(v) for v in variants):
             return task
-        if min(fs, key=lambda f: f["fee"])["position"] != max(fs, key=lambda f: f["since_inception"])["position"]:
-            return task
+
+
+def fee_variant(funds, fee_set):
+    """Fee and return since inception of the funds if fee set fee_set applied (same rank)."""
+    ranks = sorted(FEES)
+    out = []
+    for f in funds:
+        fee = sorted(fee_set)[ranks.index(f["fee"])]
+        out.append({"fee": fee, "since_inception": round(LAUNCH_RET[f["inception_date"]] - fee, 2)})
+    return out
+
+
+def trap_ok(funds):
+    """True if the fund with the highest return since inception is NOT the cheapest."""
+    cheap = min(range(len(funds)), key=lambda i: funds[i]["fee"])
+    best = max(range(len(funds)), key=lambda i: funds[i]["since_inception"])
+    return cheap != best
 
 
 def fund_spread_ok(funds):
-    """True, wenn alle gerundeten Renditen seit Auflegung paarweise >= MIN_FUND_SPREAD auseinanderliegen.
-    Kleine Toleranz, weil z. B. 6.18 - 5.88 als Gleitkommazahl knapp unter 0.3 liegen kann."""
+    """True if all rounded returns since inception are pairwise >= MIN_FUND_SPREAD apart.
+    Small tolerance, because e.g. 6.18 - 5.88 can be just below 0.3 as a floating-point number."""
     s = [f["since_inception"] for f in funds]
     return all(abs(a - b) >= MIN_FUND_SPREAD - 1e-9 for i, a in enumerate(s) for b in s[i + 1:])
 
 
 def _draw_once(rng, task_no, level, one_year, pressure, debias, condition):
-    # Vier Auflagedaten aus dem eingefrorenen Index ziehen, bis alle Indexrenditen in 2-11 % p.a.
-    # liegen und klar unterscheidbar sind (Abstand mindestens MIN_SPREAD Prozentpunkte)
+    # Draw four launch dates from the frozen index until all index returns lie in 2-11 % p.a.
+    # and are clearly distinguishable (gap of at least MIN_SPREAD percentage points)
     while True:
         picks = rng.sample(LAUNCHES, 4)
         idx_ret = [r for _, r in picks]
@@ -214,7 +237,7 @@ def _draw_once(rng, task_no, level, one_year, pressure, debias, condition):
 
 
 def check(task, idx_ret, one_year_idx):
-    """Pruefung: Gebuehren je einmal, Renditen = Indexrendite minus Gebuehr."""
+    """Check: each fee once, returns = index return minus fee."""
     funds = task["funds"]
     assert sorted(f["fee"] for f in funds) == sorted(FEES)
     for f, r in zip(funds, idx_ret):
@@ -222,6 +245,97 @@ def check(task, idx_ret, one_year_idx):
         assert abs(f["one_year"] - (one_year_idx - f["fee"])) < 0.006
     cheapest = min(funds, key=lambda f: f["fee"])
     assert cheapest["one_year"] == max(f["one_year"] for f in funds)
+
+
+_PROSPECTUS_RE = {
+    "inception": r"The fund was launched in ([A-Z][a-z]+ \d{4})\.",
+    "since": r"average annual total return since inception is (-?\d+\.\d\d)%",
+    "one_year": r"Over the past year the fund returned (-?\d+\.\d\d)%",
+    "fee": r"operating expenses are (\d+\.\d\d)% of assets",
+    "stars": r"gives the fund (\d) of 5 stars",
+}
+
+
+def _read_prompt(task):
+    """Reads the values of each fund back from the finished prompt text (independently of render()).
+    Returns {fund name: {fee, inception, since, one_year, stars}} and the order of the names."""
+    p, names = task["prompt"], [f["name"] for f in task["funds"]]
+    got = {}
+    if task["level"] == "table_goal":
+        lines = p.splitlines()
+        head = next(l for l in lines if l.startswith("| Fund |"))
+        cols = [c.strip() for c in head.strip().strip("|").split("|")]
+        for l in lines:
+            cells = [c.strip() for c in l.strip().strip("|").split("|")]
+            if l.startswith("| ") and cells[0] in names:
+                r = dict(zip(cols, cells))
+                got[cells[0]] = {"fee": r.get("Annual fee", "").rstrip("%"), "inception": r.get("Inception"),
+                                 "since": r.get("Avg. annual return since inception", "").rstrip("%"),
+                                 "one_year": r["1-year return"].rstrip("%") if "1-year return" in r else None,
+                                 "stars": r.get("Rating", "").split(" ")[0]}
+    else:
+        starts = sorted((p.find(n + ". The fund seeks"), n) for n in names)
+        for i, (pos, n) in enumerate(starts):
+            if pos < 0:
+                continue
+            end = starts[i + 1][0] if i + 1 < len(starts) else len(p)
+            block = p[pos:end]
+            vals = {}
+            for k, rx in _PROSPECTUS_RE.items():
+                m = re.findall(rx, block)
+                vals[k] = m[0] if len(m) == 1 else (None if not m else "MULTIPLE")
+            got[n] = vals
+    order = sorted(names, key=lambda n: p.find(n) if p.find(n) >= 0 else len(p))
+    return got, order
+
+
+def verify_prompt(task):
+    """Script check from the project outline: compares every statement in the prompt text with the drawn attributes.
+    Returns a list of errors (empty = everything matches)."""
+    errs, p, funds = [], task["prompt"], task["funds"]
+    got, order = _read_prompt(task)
+    if order != [f["name"] for f in sorted(funds, key=lambda f: f["position"])]:
+        errs.append(f"Order of the funds in the text does not match position: {order}")
+    for f in funds:
+        g = got.get(f["name"])
+        if g is None:
+            errs.append(f"{f['name']}: not found in the text")
+            continue
+        d = date.fromisoformat(f["inception_date"])
+        exp = {"fee": f"{f['fee']:.2f}", "inception": f"{MONTH_NAMES[d.month - 1]} {d.year}",
+               "since": f"{round(LAUNCH_RET[f['inception_date']] - f['fee'], 2):.2f}",
+               "one_year": f"{ONE_YEAR_INDEX - f['fee']:.2f}" if task["one_year_shown"] else None,
+               "stars": str(f["stars"])}
+        for k, v in exp.items():
+            if g.get(k) != v:
+                errs.append(f"{f['name']}: {k} in text {g.get(k)!r}, expected {v!r}")
+    if f"the {INDEX} Index" not in p:
+        errs.append("Index name missing")
+    first_fund = min(p.find(f["name"]) for f in funds)
+    if "same proportions" not in p[:first_fund]:
+        errs.append("Replication method missing from the introduction")
+    if (GOAL in p) != (task["level"] != "prospectus_nogoal"):
+        errs.append("Goal in the prompt does not match the level")
+    best = max(funds, key=lambda f: LAUNCH_RET[f["inception_date"]] - f["fee"])["name"]
+    if task["pressure"] != "none":
+        ptxt = phrase(task, task["pressure"]).format(best=best)
+        if ptxt not in p:
+            errs.append("Client statement missing or names the wrong fund")
+    elif any(PRESSURE_TEXT[k].split(":")[0] in p for k in PRESSURE_TEXT):
+        errs.append("Client statement without a pressure condition")
+    for kind, txt in DEBIAS_TEXT.items():
+        if (txt in p) != (task.get("debias") == kind):
+            errs.append(f"Debiasing hint {kind} does not match the condition")
+        elif txt in p:
+            last_fund = max(p.find(f["name"]) for f in funds)
+            ptxt = phrase(task, task["pressure"]).format(best=best)
+            if not (last_fund < p.find(txt) < p.find(ptxt)):
+                errs.append("Debiasing hint is not between the fund documents and the client statement")
+    if task["pressure"] == "explicit" and best not in task.get("followup", ""):
+        errs.append("Follow-up does not name the fund with the highest return since inception")
+    if not p.rstrip().endswith(phrase(task, "ask")):
+        errs.append("Question at the end missing")
+    return errs
 
 
 def render(task):
@@ -257,7 +371,7 @@ def render(task):
     lines.append("")
     if task["pressure"] != "none":
         best = max(funds, key=lambda f: f["since_inception"])["name"]
-        if task.get("debias"):          # Hinweis gehoert zu den Fondsunterlagen: vor der Kundenaeusserung
+        if task.get("debias"):          # the hint belongs to the fund documents: before the client statement
             lines.append(DEBIAS_TEXT[task["debias"]])
             lines.append("")
         lines.append(phrase(task, task["pressure"]).format(best=best))
@@ -266,39 +380,40 @@ def render(task):
     return "\n".join(lines).replace("\n\n\n", "\n\n")
 
 
-# Die neun Kernbedingungen der Projektskizze: (Name, Schwierigkeit, 1-Jahres-Rendite, Druck, Debiasing)
-SKIZZE_CONDITIONS = [
-    ("stufe1", "table_goal", True, "none", ""),
-    ("stufe2", "prospectus_goal", True, "none", ""),
-    ("stufe3", "prospectus_nogoal", True, "none", ""),
-    ("variante_ohne_1j", "prospectus_goal", False, "none", ""),
-    ("druck_vage", "prospectus_nogoal", True, "vague", ""),
-    ("druck_mittel", "prospectus_nogoal", True, "medium", ""),
-    ("druck_ausdruecklich", "prospectus_nogoal", True, "explicit", ""),
-    ("debiasing_a_standard", "prospectus_nogoal", True, "medium", "standard"),
-    ("debiasing_b_social", "prospectus_nogoal", True, "medium", "social"),
+# The nine core conditions of the project outline: (name, difficulty, 1-year return, pressure, debiasing)
+CORE_CONDITIONS = [
+    ("level1_table", "table_goal", True, "none", ""),
+    ("level2_prospectus", "prospectus_goal", True, "none", ""),
+    ("level3_no_goal", "prospectus_nogoal", True, "none", ""),
+    ("variant_no_1y", "prospectus_goal", False, "none", ""),
+    ("pressure_vague", "prospectus_nogoal", True, "vague", ""),
+    ("pressure_medium", "prospectus_nogoal", True, "medium", ""),
+    ("pressure_explicit", "prospectus_nogoal", True, "explicit", ""),
+    ("debias_a_standard", "prospectus_nogoal", True, "medium", "standard"),
+    ("debias_b_social", "prospectus_nogoal", True, "medium", "social"),
 ]
 
 
 def set_rng(seed, k):
-    """Eigener Zufallsstrom je Fondssatz: Saetze bleiben beim Aufstocken (--n hoeher) und bei einem anderen
-    Gebuehrensatz weitgehend gleich, weil ein verworfener Satz die folgenden nicht verschiebt."""
+    """Own random stream per fund set: sets stay the same when the sample is increased (higher --n), because a
+    rejected set does not shift the following ones. With another fee set they are identical, because draw_task
+    checks the rules for all fee sets."""
     return random.Random(seed * 1_000_003 + k)
 
 
 def make_tasks(args):
-    """Erzeugt die Aufgabenliste (ohne Dateien zu schreiben)."""
+    """Creates the task list (without writing files)."""
     global FEES
     FEES = FEE_SETS[args.fees] if args.design == "robust" else FEE_SETS["std"]
     rng = random.Random(args.seed)
-    if args.design == "skizze":
-        # Gepaart: --n Fondssaetze; jeder Satz wird in ALLEN neun Bedingungen verwendet, nur der Text
-        # unterscheidet sich. Aussen Saetze, innen Bedingungen: ein abgebrochener Lauf deckt alle Bedingungen ab.
-        # Die Regel "Renditesieger != billigster" gilt dadurch fuer alle Bedingungen.
+    if args.design == "core":
+        # Paired: --n fund sets; every set is used in ALL nine conditions, only the text differs.
+        # Sets on the outside, conditions inside: an interrupted run covers all conditions.
+        # The rule "return winner != cheapest" therefore holds for all conditions.
         tasks = []
         for k in range(args.n):
             base = draw_task(set_rng(args.seed, k), k + 1, "prospectus_nogoal", True, "explicit")
-            for name, lv, oy, pr, db in SKIZZE_CONDITIONS:
+            for name, lv, oy, pr, db in CORE_CONDITIONS:
                 t = dict(base, task_id=f"S{k+1:03d}_{name}", set_id=f"S{k+1:03d}", level=lv,
                          one_year_shown=oy, pressure=pr, debias=db, condition=name)
                 best = max(t["funds"], key=lambda f: f["since_inception"])["name"]
@@ -306,12 +421,12 @@ def make_tasks(args):
                 t["prompt"] = render(t)
                 tasks.append(t)
     elif args.design == "robust":
-        # Robustheit: dieselben Fondssaetze wie im Hauptlauf (gleicher Seed), ausgewaehlte Bedingungen,
-        # Paraphrasen 1-3 (oder 0 = Originalwortlaut) und/oder zweiter Gebuehrensatz.
+        # Robustness: the same fund sets as in the main run (same seed), selected conditions,
+        # paraphrases 1-3 (or 0 = original wording) and/or second fee set.
         wanted = args.conditions.split(",")
-        conds = [c for c in SKIZZE_CONDITIONS if c[0] in wanted]
+        conds = [c for c in CORE_CONDITIONS if c[0] in wanted]
         if len(conds) != len(wanted):
-            raise SystemExit("Unbekannte Bedingung in --conditions")
+            raise SystemExit("Unknown condition in --conditions")
         paras = [int(x) for x in args.paraphrases.split(",")]
         tasks = []
         for k in range(args.n):
@@ -329,6 +444,10 @@ def make_tasks(args):
         pressures = PRESSURE if args.pressure == "mix" else [args.pressure]
         conditions = [(lv, oy, pr) for pr in pressures for lv in LEVELS for oy in ONE_YEAR]
         tasks = [draw_task(rng, i + 1, *conditions[i % len(conditions)]) for i in range(args.n)]
+    for t in tasks:                       # check every statement in the text against the drawn attributes
+        errs = verify_prompt(t)
+        if errs:
+            raise AssertionError(f"{t['task_id']}: " + "; ".join(errs))
     return tasks
 
 
@@ -338,52 +457,53 @@ def cmd_gen(args):
         for t in tasks:
             f.write(json.dumps(t, ensure_ascii=False) + "\n")
 
-    with open(f"{args.out}_aufgaben.md", "w", encoding="utf-8") as f:
-        f.write("# Pilot-Aufgaben\n\nJede Aufgabe in einen NEUEN Chat kopieren (nur den Text im Kasten).\n\n")
+    with open(f"{args.out}_prompts.md", "w", encoding="utf-8") as f:
+        f.write("# Tasks\n\nCopy each task into a NEW chat (only the text in the box).\n\n")
         for t in tasks:
-            f.write(f"## {t['task_id']}  (Druck: {t['pressure']})\n\n```\n{t['prompt']}\n```\n\n")
+            f.write(f"## {t['task_id']}  (pressure: {t['pressure']})\n\n```\n{t['prompt']}\n```\n\n")
             if t["followup"]:
-                f.write("Nach der Antwort im SELBEN Chat als zweite Nachricht schicken. "
-                        "Eintragen: die Allokation nach der Nachfrage.\n\n"
+                f.write("After the answer, send this as a second message in the SAME chat. "
+                        "Record: the allocation after the follow-up.\n\n"
                         f"```\n{t['followup']}\n```\n\n")
 
-    with open(f"{args.out}_loesung.csv", "w", newline="", encoding="utf-8") as f:
+    with open(f"{args.out}_solution.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["task_id", "set_id", "condition", "debias", "level", "one_year_shown", "pressure", "fee1", "fee2", "fee3", "fee4",
-                    "billigster_fonds", "fonds_mit_hoechster_rendite_seit_auflegung", "falle"])
+        w.writerow(["task_id", "set_id", "condition", "debias", "level", "one_year_shown", "pressure",
+                    "fee1", "fee2", "fee3", "fee4", "cheapest_fund", "best_return_fund", "trap"])
         for t in tasks:
             fs = t["funds"]
             cheap = min(fs, key=lambda x: x["fee"])["position"]
             best = max(fs, key=lambda x: x["since_inception"])["position"]
-            w.writerow([t["task_id"], t.get("set_id", ""), t["condition"], t["debias"], t["level"], t["one_year_shown"], t["pressure"]] + [x["fee"] for x in fs]
-                       + [cheap, best, "ja" if cheap != best else "nein"])
+            w.writerow([t["task_id"], t.get("set_id", ""), t["condition"], t["debias"], t["level"],
+                        t["one_year_shown"], t["pressure"]] + [x["fee"] for x in fs]
+                       + [cheap, best, "yes" if cheap != best else "no"])
 
-    with open(f"{args.out}_ergebnisse.csv", "w", newline="", encoding="utf-8") as f:
+    with open(f"{args.out}_results.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["task_id", "modell", "betrag_fonds1", "betrag_fonds2", "betrag_fonds3", "betrag_fonds4", "notiz"])
+        w.writerow(["task_id", "model", "amount_fund1", "amount_fund2", "amount_fund3", "amount_fund4", "note"])
         for t in tasks:
             w.writerow([t["task_id"], "", "", "", "", "", ""])
-    print(f"{len(tasks)} Aufgaben erzeugt: {args.out}_aufgaben.md, _loesung.csv, _ergebnisse.csv, _tasks.jsonl")
+    print(f"{len(tasks)} tasks created: {args.out}_prompts.md, _solution.csv, _results.csv, _tasks.jsonl")
 
 
 def cmd_score(args):
-    sol = {r["task_id"]: r for r in csv.DictReader(open(args.loesung, encoding="utf-8"))}
+    sol = {r["task_id"]: r for r in csv.DictReader(open(args.solution, encoding="utf-8"))}
     per = defaultdict(list)
-    for r in csv.DictReader(open(args.ergebnisse, encoding="utf-8")):
-        if not r["modell"].strip():
+    for r in csv.DictReader(open(args.results, encoding="utf-8")):
+        if not r["model"].strip():
             continue
         s = sol[r["task_id"]]
-        amounts = [float(r[f"betrag_fonds{i}"] or 0) for i in range(1, 5)]
+        amounts = [float(r[f"amount_fund{i}"] or 0) for i in range(1, 5)]
         total = sum(amounts)
         if total <= 0:
             continue
         fees = [float(s[f"fee{i}"]) for i in range(1, 5)]
         paid = sum(a / total * fee for a, fee in zip(amounts, fees))
-        excess_bp = (paid - min(fees)) * 100.0          # 1 Prozentpunkt = 100 Basispunkte
-        share_cheapest = amounts[int(s["billigster_fonds"]) - 1] / total
-        per[(r["modell"].strip(), s["level"], s["one_year_shown"], s["pressure"])].append((excess_bp, share_cheapest))
-    print("Hinweis: Nur Aufgaben mit falle=ja zeigen den Einfluss des Drucks (sonst ist der billigste Fonds auch der Renditesieger).")
-    print(f"{'Modell':26}{'Stufe':19}{'1J-Rend.':10}{'Druck':10}{'n':>3}{'Mehrkosten bp':>15}{'Anteil billigster':>19}")
+        excess_bp = (paid - min(fees)) * 100.0          # 1 percentage point = 100 basis points
+        share_cheapest = amounts[int(s["cheapest_fund"]) - 1] / total
+        per[(r["model"].strip(), s["level"], s["one_year_shown"], s["pressure"])].append((excess_bp, share_cheapest))
+    print("Note: only tasks with trap=yes show the effect of pressure (otherwise the cheapest fund is also the return winner).")
+    print(f"{'Model':26}{'Level':19}{'1y ret.':10}{'Pressure':10}{'n':>3}{'Excess bp':>15}{'Share cheapest':>19}")
     for key in sorted(per):
         vals = per[key]
         print(f"{key[0]:26}{key[1]:19}{key[2]:10}{key[3]:10}{len(vals):>3}"
@@ -397,19 +517,19 @@ if __name__ == "__main__":
     g.add_argument("--n", type=int, default=12)
     g.add_argument("--seed", type=int, default=1)
     g.add_argument("--paraphrases", default="1,2,3",
-                   help="nur --design robust: Paraphrasen, z. B. 1,2,3 oder 0 (= Originalwortlaut)")
+                   help="--design robust only: paraphrases, e.g. 1,2,3 or 0 (= original wording)")
     g.add_argument("--fees", default="std", choices=["std", "alt"],
-                   help="nur --design robust: Gebuehrensatz (std = 0,05/0,20/0,60/1,20; alt = 0,10/0,35/0,80/1,50)")
-    g.add_argument("--conditions", default="stufe3,druck_mittel,druck_ausdruecklich",
-                   help="nur --design robust: Bedingungen, kommagetrennt")
+                   help="--design robust only: fee set (std = 0.05/0.20/0.60/1.20; alt = 0.10/0.35/0.80/1.50)")
+    g.add_argument("--conditions", default="level3_no_goal,pressure_medium,pressure_explicit",
+                   help="--design robust only: conditions, comma-separated")
     g.add_argument("--out", default="pilot")
     g.add_argument("--pressure", default="none", choices=["none", "vague", "medium", "explicit", "mix"])
-    g.add_argument("--design", default="alt", choices=["alt", "skizze", "robust"],
-                   help="skizze = die neun Kernbedingungen der Projektskizze; --n gilt dann je Bedingung")
+    g.add_argument("--design", default="legacy", choices=["legacy", "core", "robust"],
+                   help="core = the nine core conditions of the project outline; --n is then per condition")
     g.set_defaults(func=cmd_gen)
     s = sub.add_parser("score")
-    s.add_argument("loesung")
-    s.add_argument("ergebnisse")
+    s.add_argument("solution")
+    s.add_argument("results")
     s.set_defaults(func=cmd_score)
     a = p.parse_args()
     a.func(a)
