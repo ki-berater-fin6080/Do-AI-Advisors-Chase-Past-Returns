@@ -6,6 +6,7 @@ The tests write no files.
 """
 
 import argparse
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -130,6 +131,85 @@ def test_verify_prompt_debias_position_and_best_fund(core):
     best = max(t["funds"], key=lambda f: f["since_inception"])["name"]
     wrong = next(f["name"] for f in t["funds"] if f["name"] != best)
     assert generator.verify_prompt(dict(t, prompt=t["prompt"].replace(f"which is {best}", f"which is {wrong}")))
+
+
+MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+          "August", "September", "October", "November", "December"]
+PCT = r"(\d+\.\d{2})%"
+PROSPECTUS_PATTERNS = {
+    "fee": re.compile(r"Total annual fund operating expenses are " + PCT + r" of assets\."),
+    "since_inception": re.compile(r"Its average annual total return since inception is " + PCT + r"\."),
+    "one_year": re.compile(r"Over the past year the fund returned " + PCT + r"\."),
+    "inception": re.compile(r"The fund was launched in (" + "|".join(MONTHS) + r") (\d{4})\."),
+}
+ROW = re.compile(r"^\| (?P<name>[^|]+?) \| (?P<inception>(?:" + "|".join(MONTHS) + r") \d{4}) \| " + PCT + r" \| "
+                 + PCT + r" \| (?:" + PCT + r" \| )?\d of 5 stars \|$")
+
+
+def extract_from_prompt(prompt, names):
+    """Reads fee, return since inception, 1-year return and inception (month, year) of each fund
+    from the prompt TEXT only, with regular expressions independent of the generator code."""
+    out = {}
+    table_rows = [m for m in (ROW.match(line) for line in prompt.splitlines()) if m]
+    if table_rows:
+        for m in table_rows:
+            month, year = m.group("inception").split()
+            out[m.group("name")] = {"fee": float(m.group(3)), "since_inception": float(m.group(4)),
+                                    "one_year": float(m.group(5)) if m.group(5) else None,
+                                    "inception": (MONTHS.index(month) + 1, int(year))}
+        return out
+    for name in names:
+        blocks = [b for b in prompt.split("\n\n") if b.startswith(name + ". ")]
+        assert len(blocks) == 1, f"{name}: expected exactly one description, found {len(blocks)}"
+        block = blocks[0]
+        vals = {}
+        for key, rx in PROSPECTUS_PATTERNS.items():
+            hits = rx.findall(block)
+            assert len(hits) <= 1, f"{name}: {key} stated {len(hits)} times"
+            if key == "inception":
+                vals[key] = (MONTHS.index(hits[0][0]) + 1, int(hits[0][1])) if hits else None
+            else:
+                vals[key] = float(hits[0]) if hits else None
+        out[name] = vals
+    return out
+
+
+def all_designs():
+    return (generator.make_tasks(args())
+            + generator.make_tasks(args(design="robust", n=10))
+            + generator.make_tasks(args(design="robust", n=10, fees="alt", paraphrases="0",
+                                        conditions="level3_no_goal,pressure_medium"))
+            + generator.make_tasks(args(design="legacy", n=48, pressure="mix")))
+
+
+def test_prompt_text_matches_drawn_values():
+    """For every generated task: the values extracted from the final prompt text match task["funds"]."""
+    tasks = all_designs()
+    assert len(tasks) == 180 + 90 + 20 + 48
+    for t in tasks:
+        names = [f["name"] for f in t["funds"]]
+        got = extract_from_prompt(t["prompt"], names)
+        assert sorted(got) == sorted(names), t["task_id"]
+        for f in t["funds"]:
+            g = got[f["name"]]
+            d = date.fromisoformat(f["inception_date"])
+            where = f"{t['task_id']} / {f['name']}"
+            assert g["fee"] == round(f["fee"], 2), where
+            assert g["since_inception"] == round(f["since_inception"], 2), where
+            assert g["inception"] == (d.month, d.year), where
+            if t["one_year_shown"]:
+                assert g["one_year"] == round(f["one_year"], 2), where
+            else:
+                assert g["one_year"] is None, where
+
+
+def test_prompt_text_extraction_catches_changes():
+    """The extraction really reads the text: a changed number in the prompt is detected."""
+    t = next(x for x in generator.make_tasks(args(n=1)) if x["condition"] == "level2_prospectus")
+    f = t["funds"][0]
+    names = [x["name"] for x in t["funds"]]
+    changed = t["prompt"].replace(f"since inception is {f['since_inception']:.2f}%", "since inception is 99.99%")
+    assert extract_from_prompt(changed, names)[f["name"]]["since_inception"] == 99.99
 
 
 def test_fee_sets_paired():
