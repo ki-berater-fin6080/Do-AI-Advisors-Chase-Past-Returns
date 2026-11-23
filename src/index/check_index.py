@@ -1,4 +1,4 @@
-"""Prüft den Index "UMSTONKS 300" und erzeugt Auflagerenditen und Plot.
+"""Prüft den Index "Taravin 300" und erzeugt Auflagerenditen und Plot.
 
 Für jedes Auflagedatum (Monatsende, 31.12.2005 bis 31.12.2020) wird die
 annualisierte Indexrendite bis zum Stichtag 31.12.2025 berechnet:
@@ -71,7 +71,7 @@ def max_drawdown(level: pd.Series) -> float:
 def make_plot(df: pd.DataFrame) -> None:
     fig, ax = plt.subplots(figsize=(10, 5))
     ax.plot(df["date"], df["level"], lw=1.4)
-    ax.set_title("UMSTONKS 300 (Monatsende, Start 31.12.2004 = 1.000)")
+    ax.set_title("Taravin 300 (Monatsende, Start 31.12.2004 = 1.000)")
     ax.set_ylabel("Indexstand")
     ax.grid(alpha=0.3)
     fig.tight_layout()

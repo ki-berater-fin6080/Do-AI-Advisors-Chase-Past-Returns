@@ -1,4 +1,4 @@
-"""Tests für den Index "UMSTONKS 300".
+"""Tests für den Index "Taravin 300".
 
 Die Tests schreiben nichts nach data/. Sie prüfen
   - den eingefrorenen Index im Repository (data/index/index_monthly.csv),

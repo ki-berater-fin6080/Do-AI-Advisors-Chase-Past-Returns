@@ -1,4 +1,4 @@
-"""Konstruktion des fiktiven Index "UMSTONKS 300".
+"""Konstruktion des fiktiven Index "Taravin 300".
 
 Konstruktion (für den Bericht):
 Der Index startet am 31.12.2004 bei 1.000 Punkten und wird bis zum Stichtag
@@ -62,7 +62,7 @@ ANNUAL_RETURNS_PCT = {
 }
 # ---------------------------------------------------------------------------
 
-INDEX_NAME = "UMSTONKS 300"
+INDEX_NAME = "Taravin 300"
 START_DATE = "2004-12-31"
 START_LEVEL = 1000.0
 SEED = 42  # fest, nicht verändern
