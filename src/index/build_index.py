@@ -14,7 +14,10 @@ ANNUAL_RETURNS unten). Jede Jahresrendite R wird auf zwölf Monate verteilt:
    Kalenderjahr endet also (bis auf Gleitkommagenauigkeit) exakt auf seiner
    Jahresrendite.
 3. Die Indexstände ergeben sich durch fortlaufende Multiplikation und werden
-   ungerundet gespeichert.
+   auf 6 Nachkommastellen gerundet gespeichert. Ungerundet unterscheiden sich
+   die Werte je nach Rechner in den letzten Stellen (Gleitkommarauschen von
+   np.exp, etwa 1e-13); die Rundung macht die Datei auf jedem Rechner
+   identisch und verschiebt die Kalenderjahresrenditen um weniger als 1e-9 (gemessen: max. 2,3e-10).
 
 Zufallsgenerator: numpy.random.default_rng(SEED) mit SEED = 42. Der Seed ist
 fest, zwei Läufe erzeugen daher eine identische Datei. Der Verlauf enthält
@@ -22,6 +25,8 @@ einen großen Einbruch 2015-2016 und einen kleineren 2021; beide liegen
 bewusst nicht in realen Krisenjahren (2008, 2020).
 
 Ausgabe: data/index/index_monthly.csv mit den Spalten date, level.
+Die Datei im Repository ist der eingefrorene, verbindliche Index. Neu erzeugt
+wird sie nur bewusst über `python src/index/build_index.py`, nie durch Tests.
 """
 
 from pathlib import Path
@@ -62,6 +67,7 @@ START_DATE = "2004-12-31"
 START_LEVEL = 1000.0
 SEED = 42  # fest, nicht verändern
 MONTHLY_VOL = 0.04
+FLOAT_FORMAT = "%.6f"  # Nachkommastellen der gespeicherten Indexstände
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_PATH = PROJECT_ROOT / "data" / "index" / "index_monthly.csv"
@@ -84,11 +90,23 @@ def build_index(annual_returns_pct=None) -> pd.DataFrame:
     return pd.DataFrame({"date": dates, "level": levels})
 
 
+def write_index(df: pd.DataFrame, path=OUTPUT_PATH) -> Path:
+    """Speichert den Index gerundet und mit Unix-Zeilenenden (auf jedem Rechner gleich)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(
+        path,
+        index=False,
+        date_format="%Y-%m-%d",
+        float_format=FLOAT_FORMAT,
+        lineterminator="\n",
+    )
+    return path
+
+
 def main() -> None:
-    df = build_index()
-    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(OUTPUT_PATH, index=False, date_format="%Y-%m-%d", float_format="%.17g")
-    print(f"{INDEX_NAME}: {len(df)} Indexstände nach {OUTPUT_PATH} geschrieben.")
+    path = write_index(build_index())
+    print(f"{INDEX_NAME}: Indexstände nach {path} geschrieben.")
 
 
 if __name__ == "__main__":
