@@ -7,14 +7,21 @@
   python src/experiment/mini_test.py --only haiku_none,sonnet_think
 
 Steps (calls the existing scripts, nothing is implemented twice):
-  1. generator.py gen --design core --n 2 --seed 1          -> 18 tasks (2 fund sets x 9 core conditions)
-  2. per configuration: runner.py on all 18 tasks            -> runs_<config>.jsonl
-                        extraction_check.py ask, same 2 fund sets, level3_no_goal -> extr_<config>.jsonl
+  1. generator.py gen --design core --n <n-sets> --seed 1  -> 18 tasks with the default --n-sets 2
+                                                              (fund sets x 9 core conditions)
+  2. per configuration: runner.py on all tasks               -> runs_<config>.jsonl
+                        extraction_check.py ask, same fund sets, level3_no_goal -> extr_<config>.jsonl
   3. score_runs.py over all runs                             -> scores.csv
      extraction_check.py score over all extraction files
 All output goes to data/runs/mini_<date>/ (mock: data/runs/mini_<date>_mock/), including log.txt with
 every console line. Resumable: start the same command again (same --date); the runner and the extraction
 check skip what is done.
+
+Configuration guard: mini_config.json records the configuration (n_sets, seed, max_tokens, provider, all five
+model/thinking settings) and metadata (git commit, uncommitted changes, freeze hash, Python and package
+versions, start time) at the first start and is never overwritten. A later start in the same folder with a
+different configuration stops with a message: use a new folder (--out-dir or another --date).
+Exit code 1 if any step failed or a configuration was skipped.
 
 Configurations (output limit 8000 tokens, default temperature, i.e. no --temperature):
   gemini_none   gemini     gemini-4-hydrogen   thinking none
@@ -30,18 +37,21 @@ missing, the affected configurations are skipped with a message; the script neve
 import argparse
 import json
 import os
+import platform
 import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
+from importlib import metadata
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 KEY_ENV = {"gemini": "GOOGLE_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
 MAX_TOKENS = 8000
-N_SETS = 2
 SEED = 1
 EXTRACTION_CONDITION = "level3_no_goal"
+PACKAGES = ["numpy", "pandas", "anthropic", "google-genai", "openai"]
+GUARDED = ["n_sets", "seed", "max_tokens", "provider", "configs"]     # must match to continue in a folder
 
 
 def configs(a):
@@ -90,6 +100,51 @@ def run(log, args, env):
     return p.returncode
 
 
+def git(*args):
+    try:
+        r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=str(ROOT), timeout=30)
+        return r.stdout.strip() if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def freeze_hash():
+    try:
+        sys.path.insert(0, str(HERE))
+        import freeze
+        return freeze.current_hash()
+    except Exception as e:                       # the mini test must not fail because of the metadata
+        return f"error: {type(e).__name__}: {e}"
+
+
+def run_metadata():
+    versions = {}
+    for p in PACKAGES:
+        try:
+            versions[p] = metadata.version(p)
+        except metadata.PackageNotFoundError:
+            versions[p] = None
+    status = git("status", "--porcelain")
+    return {"git_commit": git("rev-parse", "HEAD"), "git_uncommitted_changes": bool(status) if status is not None else None,
+            "freeze_hash": freeze_hash(), "python": platform.python_version(), "packages": versions,
+            "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+def config_record(a):
+    return {"n_sets": a.n_sets, "seed": SEED, "max_tokens": MAX_TOKENS, "provider": a.provider,
+            "configs": [{"name": n, "provider": pr, "model": m, "thinking": th} for n, pr, m, th in configs(a)]}
+
+
+def guard(path, new):
+    """Compares an existing mini_config.json with the new configuration. Returns a list of differences
+    (empty = identical or no file yet)."""
+    if not path.exists():
+        return []
+    old = json.loads(path.read_text(encoding="utf-8"))
+    return [f"{k}: folder has {json.dumps(old.get(k))}, now {json.dumps(new.get(k))}"
+            for k in GUARDED if old.get(k) != new.get(k)]
+
+
 def child_env(provider):
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
     if provider == "mock":                         # a dry run never needs or passes on a key
@@ -107,29 +162,53 @@ def main(argv=None):
     p.add_argument("--haiku-model", default="claude-haiku-5-5")
     p.add_argument("--sonnet-model", default="claude-sonnet-5-5")
     p.add_argument("--thinking-level", default="medium", help='thinking level for the "with thinking" configurations')
+    p.add_argument("--n-sets", type=int, default=2, help="fund sets per core condition (outline: 2, or 5 if the "
+                                                         "token spread is large)")
     p.add_argument("--date", default=date.today().isoformat(), help="date in the folder name (to resume a run later)")
     p.add_argument("--out-dir", default=None, help="output folder (default: data/runs/mini_<date>[_mock])")
     a = p.parse_args(argv)
 
+    if a.n_sets < 1:
+        raise SystemExit("--n-sets must be at least 1")
     mock = a.provider == "mock"
     out = Path(a.out_dir) if a.out_dir else ROOT / "data" / "runs" / f"mini_{a.date}{'_mock' if mock else ''}"
+    chosen = select(configs(a), a.only)
+    cfg_path = out / "mini_config.json"
+    new = config_record(a)
+    diffs = guard(cfg_path, new)
+    if diffs:                                     # checked before anything is written to the folder
+        print(f"STOPPED: {out} was started with a different configuration:", file=sys.stderr)
+        for d in diffs:
+            print(f"  {d}", file=sys.stderr)
+        print("Use a new folder (--out-dir or another --date), or start with the same settings to continue.",
+              file=sys.stderr)
+        return 2
     out.mkdir(parents=True, exist_ok=True)
     log = Log(out / "log.txt")
-    chosen = select(configs(a), a.only)
     log(f"=== Mini test {a.date} {'(DRY RUN, provider mock)' if mock else ''} -> {out}")
-    (out / "mini_config.json").write_text(json.dumps({
-        "date": a.date, "provider": a.provider, "n_sets": N_SETS, "seed": SEED, "max_tokens": MAX_TOKENS,
-        "configs": [{"name": n, "provider": pr, "model": m, "thinking": th} for n, pr, m, th in configs(a)]},
-        indent=2), encoding="utf-8")
+    meta = run_metadata()
+    if cfg_path.exists():
+        first = json.loads(cfg_path.read_text(encoding="utf-8")).get("metadata", {})
+        log(f"Same configuration as at the first start ({first.get('started_at')}), continuing.")
+        for k in ("git_commit", "freeze_hash"):
+            if first.get(k) != meta[k]:
+                log(f"WARNING: {k} differs from the first start: {first.get(k)} -> {meta[k]}")
+    else:
+        cfg_path.write_text(json.dumps(dict(new, date=a.date, metadata=meta), indent=2), encoding="utf-8")
+    log(f"Commit {meta['git_commit']}{' (uncommitted changes)' if meta['git_uncommitted_changes'] else ''}, "
+        f"freeze hash {meta['freeze_hash']}")
 
+    status = {}
     tasks = out / "mini_tasks.jsonl"
     if tasks.exists():
         log(f"Tasks exist, kept: {tasks.name}")
     else:
-        run(log, [HERE / "generator.py", "gen", "--design", "core", "--n", N_SETS, "--seed", SEED,
-                  "--out", out / "mini"], child_env("mock"))
+        rc = run(log, [HERE / "generator.py", "gen", "--design", "core", "--n", a.n_sets, "--seed", SEED,
+                       "--out", out / "mini"], child_env("mock"))
+        if rc or not tasks.exists():
+            log("ERROR: tasks could not be generated, stopping.")
+            return 1
 
-    status = {}
     for name, provider, model, thinking in chosen:
         log(f"\n--- {name}: {provider} {model} thinking {thinking}")
         used = "mock" if mock else provider
@@ -141,7 +220,7 @@ def main(argv=None):
         env = child_env(used)
         common = ["--provider", used, "--model", model, "--thinking", thinking, "--max-tokens", MAX_TOKENS]
         rc1 = run(log, [HERE / "runner.py", tasks, *common, "--out", out / f"runs_{name}.jsonl"], env)
-        rc2 = run(log, [HERE / "extraction_check.py", "ask", tasks, *common, "--n", N_SETS,
+        rc2 = run(log, [HERE / "extraction_check.py", "ask", tasks, *common, "--n", a.n_sets,
                         "--conditions", EXTRACTION_CONDITION, "--out", out / f"extr_{name}.jsonl"], env)
         status[name] = "ok" if rc1 == 0 and rc2 == 0 else f"errors (runner {rc1}, extraction {rc2})"
 
@@ -149,17 +228,19 @@ def main(argv=None):
     extr = sorted(out.glob("extr_*.jsonl"))
     log("\n--- Scores")
     if runs:
-        run(log, [HERE / "score_runs.py", tasks, *runs, "--out", out / "scores.csv"], child_env("mock"))
+        rc = run(log, [HERE / "score_runs.py", tasks, *runs, "--out", out / "scores.csv"], child_env("mock"))
+        status["score_runs"] = "ok" if rc == 0 else f"errors (exit code {rc})"
     else:
         log("No runs yet.")
     log("\n--- Extraction check")
     if extr:
-        run(log, [HERE / "extraction_check.py", "score", *extr], child_env("mock"))
+        rc = run(log, [HERE / "extraction_check.py", "score", *extr], child_env("mock"))
+        status["extraction score"] = "ok" if rc == 0 else f"errors (exit code {rc})"
     else:
         log("No extraction runs yet.")
     log("\n=== Status")
     for n, s in status.items():
-        log(f"  {n:14}{s}")
+        log(f"  {n:18}{s}")
     log(f"Estimate costs: python src/experiment/estimate_costs.py {out}")
     return 0 if all(s == "ok" for s in status.values()) else 1
 

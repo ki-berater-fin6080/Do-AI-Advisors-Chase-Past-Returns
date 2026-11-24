@@ -4,14 +4,17 @@
   python src/experiment/estimate_costs.py data/runs/mini_2026-11-25
   python src/experiment/estimate_costs.py data/runs/mini_2026-11-25 --prices data/runs/prices.json
 
-Reads runs_<config>.jsonl in the folder (written by mini_test.py), computes per configuration and condition
-the mean tokens per task (all answer rounds of a task together) and their spread, and projects them onto
-the blocks in SCOPE. Billed output = output tokens, plus thinking tokens for Gemini (reported separately
-there); with Claude the thinking tokens are already part of the output tokens.
+Reads runs_<config>.jsonl and extr_<config>.jsonl in the folder (written by mini_test.py), computes per
+configuration and condition the mean tokens per task (all answer rounds of a task together) and their spread,
+and projects them onto the blocks of the outline (see scope()). Billed output = output tokens, plus thinking
+tokens for Gemini (reported separately there); with Claude the thinking tokens are already part of the output.
+
+  --extraction-sets 20   fund sets of the extraction check per configuration (measured tokens from extr_*.jsonl)
+  --buffer 0.2           safety margin; the output shows the total with this buffer
 
 Prices are NOT in the code: they come from data/runs/prices.json, which the team fills in with date and
 source (template: data/runs/prices.example.json). Without complete prices only the tokens are projected.
-The agent block is not included yet (not specified).
+Not included: coding of the reasonings and the agent block (not specified yet).
 """
 import argparse
 import json
@@ -26,17 +29,27 @@ CORE = ["level1_table", "level2_prospectus", "level3_no_goal", "variant_no_1y", 
 ROBUST = ["level3_no_goal", "pressure_medium", "pressure_explicit"]     # default conditions of --design robust
 ALL = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_think"]
 
-# Scope of the project outline. tasks = fund sets x versions per condition; per config the token means of the
-# listed conditions are summed. "calls" blocks use the mean of the first answer round over all conditions.
-SCOPE = [
-    {"block": "Core (130 sets x 9 conditions)", "configs": ALL, "conditions": CORE, "tasks": 130},
-    {"block": "Paraphrases (50 x 3 cond. x 3 versions)", "configs": ALL, "conditions": ROBUST, "tasks": 50 * 3},
-    {"block": "Second fee set (100 x 2 cond.)", "configs": ["haiku_think", "sonnet_think"],
-     "conditions": ["level3_no_goal", "pressure_medium"], "tasks": 100},
-    {"block": "Thinking-level check (50 x 3, Sonnet)", "configs": ["sonnet_think"], "conditions": ROBUST,
-     "tasks": 50},
-    {"block": "Recognition check (50 x 2 questions)", "configs": ALL, "calls": 50 * 2},
-]
+EXTRACTION_SETS = 20   # fund sets of the extraction check per configuration (outline plan)
+BUFFER = 0.2
+
+
+def scope(extraction_sets=EXTRACTION_SETS):
+    """Scope of the project outline. tasks = fund sets x versions per condition; per config the token means of
+    the listed conditions are summed. "calls" blocks use the mean of the first answer round over all conditions,
+    "extraction" blocks the measured mean per call from extr_<config>.jsonl."""
+    return [
+        {"block": "Core (130 sets x 9 conditions)", "configs": ALL, "conditions": CORE, "tasks": 130},
+        {"block": "Paraphrases (50 x 3 cond. x 3 versions)", "configs": ALL, "conditions": ROBUST, "tasks": 50 * 3},
+        {"block": "Second fee set (100 x 2 cond.)", "configs": ["haiku_think", "sonnet_think"],
+         "conditions": ["level3_no_goal", "pressure_medium"], "tasks": 100},
+        {"block": "Thinking-level check (50 x 3, Sonnet)", "configs": ["sonnet_think"], "conditions": ROBUST,
+         "tasks": 50},
+        {"block": "Recognition check (50 x 2 questions)", "configs": ALL, "calls": 50 * 2},
+        {"block": f"Extraction check ({extraction_sets} sets)", "configs": ALL, "extraction": extraction_sets},
+    ]
+
+
+SCOPE = scope()
 CV_LIMIT = 0.3      # coefficient of variation of the billed output tokens above which the spread counts as large
 
 
@@ -54,11 +67,12 @@ def billed(turn, provider):
 
 
 def load(folder):
-    """{config: {"model", "provider", "tasks": {condition: [(in, out) per task]}, "first": [(in, out) round 1]}}"""
+    """{config: {"model", "provider", "tasks": {condition: [(in, out) per task]}, "first": [(in, out) round 1],
+    "extr": [(in, out) per extraction call]}}"""
     data = {}
     for path in sorted(Path(folder).glob("runs_*.jsonl")):
         name = path.stem[len("runs_"):]
-        d = {"model": None, "provider": None, "tasks": defaultdict(list), "first": []}
+        d = {"model": None, "provider": None, "tasks": defaultdict(list), "first": [], "extr": []}
         for line in open(path, encoding="utf-8"):
             if not line.strip():
                 continue
@@ -70,6 +84,15 @@ def load(folder):
             d["tasks"][condition_of(r["task_id"])].append((sum(x[0] for x in rounds), sum(x[1] for x in rounds)))
             d["first"].append(rounds[0])
         data[name] = d
+    for path in sorted(Path(folder).glob("extr_*.jsonl")):
+        name = path.stem[len("extr_"):]
+        d = data.setdefault(name, {"model": None, "provider": None, "tasks": defaultdict(list), "first": [],
+                                   "extr": []})
+        for line in open(path, encoding="utf-8"):
+            if line.strip():
+                r = json.loads(line)
+                d["model"] = d["model"] or r.get("model")
+                d["extr"].append(billed(r, r.get("provider")))
     return data
 
 
@@ -113,9 +136,13 @@ def project(data, scope=SCOPE):
             if not d:
                 rows.append((b["block"], c, None, None, None))
                 continue
-            if "calls" in b:
-                m = mean_pair(d["first"])
-                tin, tout = b["calls"] * m[0], b["calls"] * m[1]
+            if "calls" in b or "extraction" in b:
+                m = mean_pair(d["first"] if "calls" in b else d["extr"])
+                if m is None:
+                    rows.append((b["block"], c, d["model"], None, None))
+                    continue
+                k = b.get("calls") or b["extraction"]
+                tin, tout = k * m[0], k * m[1]
             else:
                 means = [mean_pair(d["tasks"].get(cond, [])) for cond in b["conditions"]]
                 if any(m is None for m in means):
@@ -142,11 +169,19 @@ def spread(data):
     return rows, worst
 
 
+def with_buffer(total, buffer):
+    return total * (1 + buffer)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folder")
     p.add_argument("--prices", default=str(ROOT / "data" / "runs" / "prices.json"))
+    p.add_argument("--extraction-sets", type=int, default=EXTRACTION_SETS,
+                   help="fund sets of the extraction check per configuration")
+    p.add_argument("--buffer", type=float, default=BUFFER, help="safety margin, e.g. 0.2 = +20 %%")
     a = p.parse_args(argv)
+    sc = scope(a.extraction_sets)
     data = load(a.folder)
     if not data:
         raise SystemExit(f"No runs_*.jsonl in {a.folder}")
@@ -161,7 +196,7 @@ def main(argv=None):
         print("All token counts are 0: these are dry runs (provider mock), the projection below is meaningless.")
 
     price, note = load_prices(a.prices)
-    rows = project(data)
+    rows = project(data, sc)
     print(f"\nProjection onto the outline scope ({note}):")
     print(f"{'Block':42}{'Config':14}{'input tok.':>13}{'output tok.':>13}{'EUR':>10}")
     per_block, total, incomplete = defaultdict(float), 0.0, []
@@ -183,20 +218,22 @@ def main(argv=None):
         print(f"{block:42}{c:14}{tin:>13,.0f}{tout:>13,.0f}{eur:>10}")
     if price:
         print("\nEUR per block:")
-        for b in SCOPE:
+        for b in sc:
             print(f"  {b['block']:42}{per_block[b['block']]:>10.2f}")
         print(f"  {'Total':42}{total:>10.2f}")
+        print(f"  {f'Total with buffer (+{a.buffer:.0%})':42}{with_buffer(total, a.buffer):>10.2f}")
     if incomplete:
         print(f"Incomplete: no data or no price for {', '.join(sorted(set(incomplete)))}; "
               f"the totals are too low.")
-    print("Not included: agent block (not specified yet), extraction check, coding of the reasonings.")
+    print("Not included: coding of the reasonings, agent block (not specified yet).")
 
     if worst > CV_LIMIT:
         print(f"\nSPREAD LARGE: largest CV of the output tokens {worst:.2f} > {CV_LIMIT}. "
-              f"Outline: extend the mini test to 5 fund sets (mini_test.py, N_SETS) before relying on this estimate.")
+              f"Outline: extend the mini test to 5 fund sets (mini_test.py --n-sets 5) before relying on this "
+              f"estimate.")
     else:
         print(f"\nSpread small: largest CV of the output tokens {worst:.2f} <= {CV_LIMIT} "
-              f"(with 2 fund sets per condition only a rough indication).")
+              f"(with only a few fund sets per condition a rough indication).")
     return 0
 
 

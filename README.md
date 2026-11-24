@@ -74,8 +74,13 @@ python src/experiment/mini_test.py --only anthropic
 ```
 
 A missing key skips the affected configurations with a message. The run is resumable: start the same command
-again (on a later day add `--date <date of the first start>`). Model names and the thinking level can be
-overridden (`--gemini-model`, `--haiku-model`, `--sonnet-model`, `--thinking-level`).
+again (on a later day add `--date <date of the first start>`). Model names, the thinking level and the number
+of fund sets can be overridden (`--gemini-model`, `--haiku-model`, `--sonnet-model`, `--thinking-level`,
+`--n-sets`, default 2).
+
+Configuration guard: `mini_config.json` stores the configuration and metadata (git commit, freeze hash,
+package versions, start time) at the first start. Starting again in the same folder with different settings
+stops with a message; use a new folder (`--out-dir` or another `--date`).
 
 The Google free tier is not enough (about 20 requests per day and model); use a paid API key.
 
@@ -83,7 +88,7 @@ Estimate the costs of the full study from the mini test: copy `data/runs/prices.
 `data/runs/prices.json`, fill in the prices with date and source, then
 
 ```bash
-python src/experiment/estimate_costs.py data/runs/mini_<date>
+python src/experiment/estimate_costs.py data/runs/mini_<date>      # options: --extraction-sets 20 --buffer 0.2
 ```
 
 If the token spread between tasks is large, the script says so; the outline then extends the mini test to

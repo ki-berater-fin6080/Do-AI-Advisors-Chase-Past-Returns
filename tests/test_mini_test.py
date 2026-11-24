@@ -80,6 +80,41 @@ def test_only_and_overrides(tmp_path):
     assert run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "nonsense"]).returncode != 0
 
 
+def test_metadata_in_config(dry_run):
+    out, _ = dry_run
+    cfg = json.loads((out / "mini_config.json").read_text(encoding="utf-8"))
+    assert cfg["n_sets"] == 2 and cfg["seed"] == 1 and cfg["max_tokens"] == 8000 and cfg["provider"] == "mock"
+    m = cfg["metadata"]
+    assert len(m["freeze_hash"]) == 64 and m["started_at"] and m["python"]
+    assert set(m["packages"]) == {"numpy", "pandas", "anthropic", "google-genai", "openai"}
+    assert "git_commit" in m and "git_uncommitted_changes" in m
+
+
+def test_config_guard_stops_on_different_settings(dry_run):
+    out, _ = dry_run
+    before = (out / "mini_config.json").read_bytes()
+    for extra in (["--n-sets", "1"], ["--haiku-model", "claude-other"], ["--thinking-level", "high"]):
+        r = run_mini(["--provider", "mock", "--out-dir", str(out), "--only", "haiku_none", *extra])
+        assert r.returncode == 2, extra
+        assert "STOPPED" in r.stderr and "new folder" in r.stderr, extra
+    r = run_mini(["--out-dir", str(out), "--only", "haiku_none"])      # real instead of mock in the same folder
+    assert r.returncode == 2 and "provider" in r.stderr
+    assert (out / "mini_config.json").read_bytes() == before            # never overwritten
+
+
+def test_n_sets_and_error_status(tmp_path):
+    r = run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "haiku_none", "--n-sets", "1"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(open(tmp_path / "runs_haiku_none.jsonl", encoding="utf-8").readlines()) == 9
+    assert len(open(tmp_path / "extr_haiku_none.jsonl", encoding="utf-8").readlines()) == 1
+    assert json.loads((tmp_path / "mini_config.json").read_text(encoding="utf-8"))["n_sets"] == 1
+    with open(tmp_path / "runs_haiku_none.jsonl", "a", encoding="utf-8") as f:
+        f.write("this is not JSON\n")                                   # damaged run file
+    r = run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "haiku_none", "--n-sets", "1"])
+    assert r.returncode == 1
+    assert "errors (runner" in r.stdout and "score_runs" in r.stdout
+
+
 def write_runs(folder, name, provider, model, tokens):
     """tokens: {condition: [(in, out, thoughts) per task]}; pressure_explicit gets a second round."""
     with open(folder / f"runs_{name}.jsonl", "w", encoding="utf-8") as f:
@@ -119,6 +154,31 @@ def test_estimate_costs_with_invented_numbers(tmp_path, capsys):
     assert ec.main([str(tmp_path), "--prices", str(pfile)]) == 0
     out = capsys.readouterr().out
     assert "Total" in out and "Incomplete" in out and "Spread small" in out
+
+
+def test_estimate_costs_extraction_and_buffer(tmp_path, capsys):
+    write_runs(tmp_path, "haiku_none", "anthropic", "claude-h", {c: [(1000, 200, None)] for c in ec.CORE})
+    with open(tmp_path / "extr_haiku_none.jsonl", "w", encoding="utf-8") as f:
+        for i, o in ((800, 100), (1200, 300)):
+            f.write(json.dumps({"task_id": "x", "provider": "anthropic", "model": "claude-h",
+                                "usage": {"in": i, "out": o, "thoughts": None}}) + "\n")
+    data = ec.load(tmp_path)
+    assert data["haiku_none"]["extr"] == [(800, 100), (1200, 300)]
+    sc = ec.scope(extraction_sets=10)
+    rows = {(b, c): (tin, tout) for b, c, _, tin, tout in ec.project(data, sc)}
+    assert rows[("Extraction check (10 sets)", "haiku_none")] == (10 * 1000, 10 * 200)
+    assert rows[("Extraction check (10 sets)", "sonnet_think")] == (None, None)
+    assert ec.with_buffer(100.0, 0.2) == pytest.approx(120.0)
+    prices = {"date": "2026-11-24", "source": "invented", "currency": "EUR", "eur_per_unit": 1,
+              "per_million_tokens": {"claude-h": {"input": 1.0, "output": 5.0}}}
+    pfile = tmp_path / "prices.json"
+    pfile.write_text(json.dumps(prices), encoding="utf-8")
+    assert ec.main([str(tmp_path), "--prices", str(pfile), "--extraction-sets", "10", "--buffer", "0.5"]) == 0
+    out = capsys.readouterr().out
+    line = next(l for l in out.splitlines() if "Total with buffer (+50%)" in l)
+    total = float(next(l for l in out.splitlines() if l.strip().startswith("Total ") and "buffer" not in l).split()[-1])
+    assert float(line.split()[-1]) == pytest.approx(total * 1.5, abs=0.01)
+    assert "Not included: coding of the reasonings, agent block" in out
 
 
 def test_estimate_costs_prices_missing_and_spread(tmp_path, capsys):
