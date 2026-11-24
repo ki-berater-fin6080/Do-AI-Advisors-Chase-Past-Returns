@@ -52,7 +52,7 @@ def make_caller(a):
         def call(messages, task):
             contents = [types.Content(role="user" if m["role"] == "user" else "model",
                                       parts=[types.Part(text=m["content"])]) for m in messages]
-            cfg = {}
+            cfg = {"max_output_tokens": a.max_tokens}     # output limit as for Anthropic (thinking tokens count)
             if a.temperature is not None:
                 cfg["temperature"] = a.temperature
             if a.thinking:
