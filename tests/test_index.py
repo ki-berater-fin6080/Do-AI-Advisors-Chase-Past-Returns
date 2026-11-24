@@ -1,10 +1,10 @@
-"""Tests für den Index "UMSTONKS 300".
+"""Tests for the index "Taravin 300".
 
-Die Tests schreiben nichts nach data/. Sie prüfen
-  - den eingefrorenen Index im Repository (data/index/index_monthly.csv),
-    mit dem das Experiment arbeitet,
-  - dass der Code diesen Index weiterhin reproduziert (mit Toleranz),
-  - dass zwei Läufe dieselbe Datei erzeugen (in einem temporären Ordner).
+The tests write nothing to data/. They check
+  - the frozen index in the repository (data/index/index_monthly.csv),
+    which the experiment uses,
+  - that the code still reproduces this index (within tolerance),
+  - that two runs produce the same file (in a temporary folder).
 """
 
 import sys
@@ -23,19 +23,19 @@ import check_index  # noqa: E402
 
 @pytest.fixture(scope="module")
 def built():
-    """Index, wie ihn der aktuelle Code im Speicher erzeugt."""
+    """Index as the current code builds it in memory."""
     return build_index.build_index()
 
 
 @pytest.fixture(scope="module")
 def frozen():
-    """Eingefrorener Index aus dem Repository (nur lesen)."""
+    """Frozen index from the repository (read only)."""
     return check_index.load_index()
 
 
 @pytest.fixture(scope="module")
 def launches(frozen):
-    """Auflagerenditen aus dem eingefrorenen Index, wie in check_index.py."""
+    """Launch returns from the frozen index, as in check_index.py."""
     return check_index.launch_returns(frozen)
 
 
@@ -47,13 +47,22 @@ def test_start_and_length(frozen):
 
 
 def test_frozen_index_matches_code(frozen, built):
-    """Der gespeicherte Index entspricht dem Code (bis auf die Rundung)."""
+    """The stored index matches the code (up to rounding)."""
     assert list(frozen["date"]) == list(built["date"])
     np.testing.assert_allclose(frozen["level"], built["level"], rtol=0, atol=1e-6)
 
 
+def test_frozen_launch_returns_match_code(launches):
+    """data/index/launch_returns.csv matches what check_index.py computes (columns and values)."""
+    stored = pd.read_csv(check_index.LAUNCH_CSV, parse_dates=[check_index.COL_DATE])
+    assert list(stored.columns) == [check_index.COL_DATE, check_index.COL_MONTHS, check_index.COL_RETURN]
+    assert list(stored[check_index.COL_DATE]) == list(launches[check_index.COL_DATE])
+    assert list(stored[check_index.COL_MONTHS]) == list(launches[check_index.COL_MONTHS])
+    np.testing.assert_allclose(stored[check_index.COL_RETURN], launches[check_index.COL_RETURN], rtol=0, atol=1e-8)
+
+
 def test_bands_have_enough_launches(launches):
-    counts = check_index.band_counts(launches["annualisierte Indexrendite"])
+    counts = check_index.band_counts(launches[check_index.COL_RETURN])
     for band, count in counts.items():
         assert count >= 2, f"Band {band}-{band + 1} %: {count}"
 
@@ -79,14 +88,12 @@ def test_long_term_and_drawdown(frozen):
 
 
 def test_age_return_correlation(launches):
-    corr = np.corrcoef(
-        launches["Monate bis Stichtag"], launches["annualisierte Indexrendite"]
-    )[0, 1]
+    corr = np.corrcoef(launches[check_index.COL_MONTHS], launches[check_index.COL_RETURN])[0, 1]
     assert -0.3 <= corr <= 0.3
 
 
 def test_two_runs_identical(tmp_path):
-    """Zwei Läufe ergeben byte-identische Dateien (geschrieben nach tmp_path)."""
+    """Two runs produce byte-identical files (written to tmp_path)."""
     first = build_index.write_index(build_index.build_index(), tmp_path / "run1.csv")
     second = build_index.write_index(build_index.build_index(), tmp_path / "run2.csv")
     assert first.read_bytes() == second.read_bytes()

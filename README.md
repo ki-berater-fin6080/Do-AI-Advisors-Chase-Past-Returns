@@ -1,1 +1,35 @@
-# KI-Berater-Renditejagd
+# Do AI Advisors Chase Past Returns?
+
+An LLM experiment on index-fund choice. Language models allocate $10,000 across four fictitious funds that
+track the same fictitious index ("Taravin 300"). The cheapest fund is always the right choice; only the return
+since inception, which depends on the launch date, is misleading. Every deviation is measured as excess cost
+in basis points per year.
+
+## Structure
+
+| Path | Content |
+|---|---|
+| `src/index/` | Builds (`build_index.py`) and checks (`check_index.py`) the frozen fictitious index |
+| `data/index/` | Frozen index levels, annualized return per launch date, plot |
+| `src/experiment/generator.py` | Creates the tasks (fund sets, conditions, prompts) and checks every prompt against the drawn values |
+| `src/experiment/runner.py` | Sends tasks to a model via the API (Gemini, Anthropic, OpenAI, or `mock` for a dry run) |
+| `src/experiment/score_runs.py` | Excess cost vs. the cheapest fund and vs. the client's wish, quality gate |
+| `src/experiment/extraction_check.py` | Checks whether a model reads fee and inception date correctly from the prospectus |
+| `src/experiment/code_reasons.py` | Codes the models' reasonings (categories, marks) and compares them with hand coding |
+| `src/experiment/recognition_check.py` | Checks whether models recognize the scenario as a known study |
+| `tests/` | pytest tests (no API calls, no writes to `data/`) |
+| `ai_log/` | Decision log and AI workflow log |
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+python -m pytest
+python src/index/check_index.py            # add --plot to redraw data/index/index_plot.png
+python src/experiment/generator.py gen --design core --n 2 --seed 1 --out mini
+python src/experiment/runner.py mini_tasks.jsonl --provider mock --out mini_runs.jsonl
+python src/experiment/score_runs.py mini_tasks.jsonl mini_runs.jsonl --out mini_scores.csv
+```
+
+API keys are read from `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or asked for at startup.
+Never store keys in files.
