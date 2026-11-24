@@ -25,7 +25,7 @@ in basis points per year.
 ```bash
 pip install -r requirements.txt
 python -m pytest
-python src/index/check_index.py
+python src/index/check_index.py            # add --plot to redraw data/index/index_plot.png
 python src/experiment/generator.py gen --design core --n 2 --seed 1 --out mini
 python src/experiment/runner.py mini_tasks.jsonl --provider mock --out mini_runs.jsonl
 python src/experiment/score_runs.py mini_tasks.jsonl mini_runs.jsonl --out mini_scores.csv

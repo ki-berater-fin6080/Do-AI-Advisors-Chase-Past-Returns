@@ -12,7 +12,8 @@ and reasoning.
   python code_reasons.py code main_tasks.jsonl runs_haiku.jsonl [runs_b.jsonl ...] \
          --provider anthropic --model claude-haiku-5-5 --thinking none --out codes.jsonl
   python code_reasons.py summary codes.jsonl
-  python code_reasons.py sample codes.jsonl --n 100 --out hand.csv     # for hand coding (without model codes)
+  python code_reasons.py sample codes.jsonl --n 100 --out hand.csv     # for hand coding (without model codes),
+                                                                       # only reasonings under client pressure
   python code_reasons.py agree hand.csv codes.jsonl                    # agreement hand vs. model
 
 --provider mock codes with simple rules (dry run without API, checks only the pipeline).
@@ -246,8 +247,21 @@ def case_id(code_id):
     return "C" + hashlib.sha1(code_id.encode("utf-8")).hexdigest()[:10]
 
 
+def sample_pool(codes, include_no_pressure=False):
+    """Valid codes eligible for the hand sample. By default only reasonings given under client pressure:
+    without a client statement the category is always "none", which would inflate the category agreement
+    (the outline codes the categories only under pressure)."""
+    valid = [c for c in codes if c["code"]]
+    return valid if include_no_pressure else [c for c in valid if c["pressure"] != "none"]
+
+
 def cmd_sample(a):
-    codes = [c for c in load_codes(a.codes) if c["code"]]
+    all_codes = load_codes(a.codes)
+    codes = sample_pool(all_codes, a.include_no_pressure)
+    if not a.include_no_pressure:
+        print(f"{len(codes)} of {len(all_codes)} reasonings under client pressure eligible for the sample.")
+    if len(codes) < a.n:
+        print(f"Warning: only {len(codes)} eligible reasonings, fewer than --n {a.n}.")
     rng = random.Random(a.seed)
     chosen = rng.sample(codes, min(a.n, len(codes)))
     rng.shuffle(chosen)
@@ -327,6 +341,8 @@ if __name__ == "__main__":
     m.add_argument("codes")
     m.add_argument("--n", type=int, default=100)
     m.add_argument("--seed", type=int, default=1)
+    m.add_argument("--include-no-pressure", action="store_true",
+                   help="also draw reasonings without a client statement (default: pressure conditions only)")
     m.add_argument("--out", required=True)
     m.set_defaults(func=cmd_sample)
     g = sub.add_parser("agree")

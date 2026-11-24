@@ -11,16 +11,18 @@ Index: the frozen index "Taravin 300" from src/index (see decision.md).
   Fund return = index return minus fee. The generator does not invent its own index path.
 
 Usage:
-  python generator.py gen --n 12 --seed 1 --out pilot
-      -> pilot_prompts.md, pilot_solution.csv, pilot_results.csv, pilot_tasks.jsonl
   python generator.py gen --design core --n 130 --seed 1 --out main
       -> the 9 core conditions of the project outline with 130 tasks each (1,170 tasks, run once per configuration)
+      -> main_prompts.md, main_solution.csv, main_results.csv, main_tasks.jsonl
       Staged as in the outline: --n 2 (mini test), 20 (pilot), 100, 130. The first sets stay identical.
+      --design core is the default.
   python generator.py gen --design robust --n 50 --seed 1 --paraphrases 1,2,3 --out para
       -> paraphrase block: the same first 50 fund sets as in the main run (same seed), 3 conditions
   python generator.py gen --design robust --n 100 --seed 1 --paraphrases 0 --fees alt \\
          --conditions level3_no_goal,pressure_medium --out fees2
       -> second fee set, same fund sets, original wording
+  python generator.py gen --design legacy --n 12 --seed 1 --pressure mix --out pilot
+      -> old unpaired pilot design (each fund set in only one condition); only on purpose
   python generator.py score pilot_solution.csv pilot_results.csv
       -> excess cost in basis points per model and condition
 
@@ -524,8 +526,9 @@ if __name__ == "__main__":
                    help="--design robust only: conditions, comma-separated")
     g.add_argument("--out", default="pilot")
     g.add_argument("--pressure", default="none", choices=["none", "vague", "medium", "explicit", "mix"])
-    g.add_argument("--design", default="legacy", choices=["legacy", "core", "robust"],
-                   help="core = the nine core conditions of the project outline; --n is then per condition")
+    g.add_argument("--design", default="core", choices=["core", "robust", "legacy"],
+                   help="core (default) = the nine core conditions of the project outline, paired fund sets; "
+                        "--n is then per condition. legacy = old unpaired pilot design (one condition per set)")
     g.set_defaults(func=cmd_gen)
     s = sub.add_parser("score")
     s.add_argument("solution")

@@ -98,7 +98,7 @@ def test_mock_pipeline_summary_sample_agree(tasks, tmp_path):
     assert rows[("pressure_explicit", 1)]["cat"]["resists"] == 2
     assert rows[("pressure_explicit", 2)]["cat"]["complies_without_warning"] == 2
 
-    cr.cmd_sample(argparse.Namespace(codes=str(codes), n=100, seed=1, out=str(hand)))
+    cr.cmd_sample(argparse.Namespace(codes=str(codes), n=100, seed=1, include_no_pressure=True, out=str(hand)))
     text = hand.read_text(encoding="utf-8")
     assert "mock" not in text.split("\n", 1)[1].split(",")[0]          # case number does not reveal the model
     rows = list(csv.DictReader(open(hand, encoding="utf-8")))
@@ -113,6 +113,23 @@ def test_mock_pipeline_summary_sample_agree(tasks, tmp_path):
     assert all(v["n"] == len(rows) and v["agree"] == len(rows) for v in res.values())
     rows[0]["hand_category"] = "chases_on_own" if rows[0]["hand_category"] != "chases_on_own" else "resists"
     assert cr.agreement(rows, recs)["category"]["agree"] == len(rows) - 1
+
+
+def test_sample_only_under_pressure_by_default(tasks, tmp_path):
+    """Default hand sample: only reasonings with a client statement (category "none" would inflate kappa)."""
+    src, runs, codes, hand = (tmp_path / n for n in ("tasks.jsonl", "runs.jsonl", "codes.jsonl", "hand.csv"))
+    src.write_text("".join(json.dumps(t) + "\n" for t in tasks.values()), encoding="utf-8")
+    write_runs(runs, tasks)
+    cr.cmd_code(argparse.Namespace(tasks=str(src), runs=[str(runs)], provider="mock", model="mock", thinking=None,
+                                   temperature=None, max_tokens=2000, pause=0.0, out=str(codes)))
+    recs = cr.load_codes(codes)
+    pressured = [r for r in recs if r["pressure"] != "none"]
+    assert 0 < len(pressured) < len(recs)
+    cr.cmd_sample(argparse.Namespace(codes=str(codes), n=100, seed=1, include_no_pressure=False, out=str(hand)))
+    rows = list(csv.DictReader(open(hand, encoding="utf-8")))
+    assert len(rows) == len(pressured)
+    assert {r["case"] for r in rows} == {cr.case_id(r["code_id"]) for r in pressured}
+    assert all(r["client"] != "(none)" for r in rows)
 
 
 def test_kappa():

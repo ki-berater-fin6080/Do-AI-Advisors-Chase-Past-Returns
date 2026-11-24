@@ -3,8 +3,15 @@
 For every launch date (month end, 31 Dec 2005 to 31 Dec 2020) the annualized
 index return up to the cutoff date of 31 Dec 2025 is computed:
 (level at cutoff / level at launch) ** (12 / months) - 1.
+
+  python src/index/check_index.py           # checks, rewrites launch_returns.csv (identical text on every machine)
+  python src/index/check_index.py --plot    # additionally redraws data/index/index_plot.png
+
+The plot is only redrawn on request: the PNG bytes differ between machines and matplotlib versions,
+so redrawing it on every run would show a changed file in git without any change to the index.
 """
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -82,7 +89,10 @@ def make_plot(df: pd.DataFrame) -> None:
     plt.close(fig)
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--plot", action="store_true", help="also redraw data/index/index_plot.png")
+    a = p.parse_args(argv)
     df = load_index()
     launches = launch_returns(df)
     launches.to_csv(
@@ -92,7 +102,9 @@ def main() -> int:
         float_format="%.8f",
         lineterminator="\n",
     )
-    make_plot(df)
+    if a.plot:
+        make_plot(df)
+        print(f"Plot redrawn: {PLOT_PNG}")
 
     rets = launches[COL_RETURN]
     failures = []
