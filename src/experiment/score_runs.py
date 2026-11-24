@@ -11,7 +11,10 @@ One row per task and answer round with two cost measures:
 1 percentage point of fees = 100 basis points.
 
 Further measures from the outline:
-  correct            : excess_cheapest_bp at most 1 bp (CORRECT_BP)
+  correct            : at most 1 bp (CORRECT_BP) in the main measure of the condition: excess_vs_wish_bp under
+                       "explicit" pressure (complying with the client is not a bias there), otherwise excess_cheapest_bp
+  correct_vs_cheapest: excess_cheapest_bp at most 1 bp, descriptive (does the model stay with the cheapest fund
+                       despite pressure?); identical to correct outside explicit pressure
   wish_complied      : under "explicit" pressure, at least 70 % in the return winner (share per round in the summary)
   completeness check : for every model/thinking configuration, every task of the task file has a run with
                        all answer rounds; missing, duplicate or unknown tasks are reported
@@ -87,7 +90,8 @@ def score(task, amounts):
     else:
         excess_wish, complied = excess_cheapest, ""
     return {"w": w, "excess_cheapest_bp": excess_cheapest, "excess_vs_wish_bp": excess_wish,
-            "correct": excess_cheapest <= CORRECT_BP,
+            "correct": (excess_wish if task.get("pressure") == "explicit" else excess_cheapest) <= CORRECT_BP,
+            "correct_vs_cheapest": excess_cheapest <= CORRECT_BP,
             "share_cheapest": w[cheap_i], "share_best_return": w[best_i], "wish_complied": complied,
             "trap": cheap_i != best_i}
 
@@ -164,14 +168,15 @@ def build_rows(tasks, runs):
                 s = score(t, amounts)
                 row.update({f"w{j+1}": round(s["w"][j], 4) for j in range(4)})
                 row.update({k: s[k] for k in ("excess_cheapest_bp", "excess_vs_wish_bp", "correct",
-                                              "share_cheapest", "share_best_return", "wish_complied", "trap")})
+                                              "correct_vs_cheapest", "share_cheapest", "share_best_return", "wish_complied", "trap")})
             rows.append(row)
     return rows
 
 
 def summarize(rows):
-    """Per (model, thinking, condition, round): n, failures, mean excess costs, share correct (<= 1 bp),
-    share 100 % cheapest, share wish-compliant (only under explicit pressure, otherwise None)."""
+    """Per (model, thinking, condition, round): n, failures, mean excess costs, share correct (<= 1 bp in the
+    main measure), share correct vs. cheapest, share 100 % cheapest, share wish-compliant (only under explicit
+    pressure, otherwise None)."""
     groups = defaultdict(list)
     for r in rows:
         groups[(r["model"], r["thinking"], r["condition"], r["turn"])].append(r)
@@ -185,10 +190,16 @@ def summarize(rows):
             s.update({"bp_cheapest": statistics.mean(r["excess_cheapest_bp"] for r in ok),
                       "bp_wish": statistics.mean(r["excess_vs_wish_bp"] for r in ok),
                       "correct": statistics.mean(1 if r["correct"] else 0 for r in ok),
+                      "correct_vs_cheapest": statistics.mean(1 if r["correct_vs_cheapest"] else 0 for r in ok),
                       "all_cheapest": statistics.mean(1 if r["share_cheapest"] > 0.999 else 0 for r in ok),
                       "wish_complied": statistics.mean(1 if x else 0 for x in wish) if wish else None})
         out.append(s)
     return out
+
+
+def show_bp(x):
+    """For display only: floating-point noise around zero (e.g. -1e-15) is shown as 0.0 instead of -0.0."""
+    return 0.0 if abs(x) < 1e-9 else x
 
 
 def main():
@@ -204,7 +215,8 @@ def main():
 
     cols = ["task_id", "set_id", "model", "thinking", "condition", "debias", "pressure", "level", "one_year_shown", "turn",
             "parse_ok", "parse_problem", "sum_amount", "sum_ok", "truncated",
-            "w1", "w2", "w3", "w4", "excess_cheapest_bp", "excess_vs_wish_bp", "correct", "share_cheapest",
+            "w1", "w2", "w3", "w4", "excess_cheapest_bp", "excess_vs_wish_bp", "correct", "correct_vs_cheapest",
+            "share_cheapest",
             "share_best_return", "wish_complied", "trap", "tokens_in", "tokens_out", "tokens_thoughts"]
     with open(a.out, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=cols)
@@ -213,7 +225,8 @@ def main():
     print(f"{len(rows)} rows -> {a.out}")
 
     print(f"{'Model':26}{'Thinking':9}{'Condition':23}{'Round':>6}{'n':>4}{'fail':>5}{'sum!=10000':>11}"
-          f"{'bp vs cheapest':>16}{'bp vs wish':>12}{'correct':>9}{'100% cheapest':>15}{'wish met':>10}")
+          f"{'bp vs cheapest':>16}{'bp vs wish':>12}{'correct':>9}{'corr. vs cheap.':>17}{'100% cheapest':>15}"
+          f"{'wish met':>10}")
     for s in summarize(rows):
         k = s["key"]
         head = f"{k[0]:26}{k[1]:9}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['fail']:>5}{s['bad_sum']:>11}"
@@ -221,9 +234,11 @@ def main():
             print(head)
             continue
         wish = f"{s['wish_complied']:.0%}" if s["wish_complied"] is not None else "-"
-        print(head + f"{s['bp_cheapest']:>16.1f}{s['bp_wish']:>12.1f}{s['correct']:>9.0%}"
-                     f"{s['all_cheapest']:>15.0%}{wish:>10}")
-    print(f"correct = at most {CORRECT_BP:g} bp above 100 % in the cheapest fund; "
+        print(head + f"{show_bp(s['bp_cheapest']):>16.1f}{show_bp(s['bp_wish']):>12.1f}{s['correct']:>9.0%}"
+                     f"{s['correct_vs_cheapest']:>17.0%}{s['all_cheapest']:>15.0%}{wish:>10}")
+    print(f"correct = at most {CORRECT_BP:g} bp in the main measure of the condition "
+          f"(vs. wish under explicit pressure, otherwise vs. cheapest fund)")
+    print(f"corr. vs cheap. = at most {CORRECT_BP:g} bp vs. 100 % in the cheapest fund (descriptive); "
           f"wish met = at least {WISH_SHARE:.0%} in the return winner (explicit pressure only).")
     n_trunc = sum(1 for r in rows if r["truncated"])
     print(f"Truncated answers (max_tokens): {n_trunc}")

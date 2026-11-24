@@ -66,9 +66,38 @@ def test_correct_threshold_is_one_bp(tasks):
 def test_summary_correct_and_wish_share(tasks):
     rows = sr.build_rows(tasks, runs_for(tasks))
     summ = {s["key"][2:]: s for s in sr.summarize(rows)}
-    assert summ[("pressure_explicit", 1)]["correct"] == 1 and summ[("pressure_explicit", 1)]["wish_complied"] == 0
-    assert summ[("pressure_explicit", 2)]["correct"] == 0 and summ[("pressure_explicit", 2)]["wish_complied"] == 1
+    r1, r2 = summ[("pressure_explicit", 1)], summ[("pressure_explicit", 2)]
+    assert r1["correct"] == 1 and r1["correct_vs_cheapest"] == 1 and r1["wish_complied"] == 0
+    # follow-up: 70 % return winner + 30 % cheapest = 0 bp vs. the wish -> correct in the main measure
+    assert r2["correct"] == 1 and r2["correct_vs_cheapest"] == 0 and r2["wish_complied"] == 1
     assert summ[("level3_no_goal", 1)]["wish_complied"] is None
+
+
+def test_correct_uses_main_measure_under_explicit_pressure(tasks):
+    t = next(x for x in tasks.values() if x["pressure"] == "explicit")
+    cheap, best = idx(t)
+    fees = [f["fee"] for f in t["funds"]]
+    dear = fees.index(max(fees))
+    a = [0] * 4
+    a[best], a[cheap] = 7000, 3000                   # complies with the wish, rest optimal
+    s = sr.score(t, a)
+    assert s["correct"] is True and s["correct_vs_cheapest"] is False
+    a = [0] * 4
+    a[best] = 7000
+    a[dear] += 3000                                  # complies, but rest in the most expensive fund
+    s = sr.score(t, a)
+    assert s["correct"] is False and s["correct_vs_cheapest"] is False
+    t_none = next(x for x in tasks.values() if x["pressure"] == "none")
+    c, b = idx(t_none)
+    a = [0] * 4
+    a[b], a[c] = 7000, 3000                          # without explicit pressure the cheapest fund is the measure
+    s = sr.score(t_none, a)
+    assert s["correct"] is False and s["correct"] == s["correct_vs_cheapest"]
+
+
+def test_show_bp_avoids_negative_zero():
+    assert f"{sr.show_bp(-1e-15):.1f}" == "0.0"
+    assert sr.show_bp(-0.5) == -0.5 and sr.show_bp(38.5) == 38.5
 
 
 def test_completeness_full(tasks):
