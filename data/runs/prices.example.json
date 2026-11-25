@@ -1,0 +1,12 @@
+{
+  "_how_to": "Copy to prices.json and fill in all null values from the providers' price pages. Prices per 1 million tokens in the currency of the price page; eur_per_unit converts that currency to euro (1 if the prices are already in EUR). Record date and source (URL).",
+  "date": null,
+  "source": null,
+  "currency": "USD",
+  "eur_per_unit": null,
+  "per_million_tokens": {
+    "gemini-4-hydrogen": {"input": null, "output": null},
+    "claude-haiku-5-5": {"input": null, "output": null},
+    "claude-sonnet-5-5": {"input": null, "output": null}
+  }
+}

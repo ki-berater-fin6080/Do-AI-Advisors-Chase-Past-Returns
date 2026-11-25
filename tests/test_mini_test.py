@@ -1,0 +1,192 @@
+"""Tests for the mini test (src/experiment/mini_test.py) and the cost estimate (estimate_costs.py).
+
+No API calls: the dry run uses --provider mock, the key test removes all keys from the environment.
+Files are written only to tmp_path.
+"""
+
+import csv
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src" / "experiment"))
+
+import estimate_costs as ec  # noqa: E402
+
+SCRIPT = ROOT / "src" / "experiment" / "mini_test.py"
+
+
+def run_mini(args, env_drop=("GOOGLE_API_KEY", "ANTHROPIC_API_KEY")):
+    env = {k: v for k, v in os.environ.items() if k not in env_drop}
+    env["PYTHONIOENCODING"] = "utf-8"
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
+                          encoding="utf-8", env=env, stdin=subprocess.DEVNULL, timeout=300)
+
+
+@pytest.fixture(scope="module")
+def dry_run(tmp_path_factory):
+    out = tmp_path_factory.mktemp("mini")
+    r = run_mini(["--provider", "mock", "--out-dir", str(out)])
+    return out, r
+
+
+def test_dry_run_all_five_configurations(dry_run):
+    out, r = dry_run
+    assert r.returncode == 0, r.stdout + r.stderr
+    names = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_think"]
+    for n in names:
+        runs = [json.loads(l) for l in open(out / f"runs_{n}.jsonl", encoding="utf-8")]
+        assert len(runs) == 18                                  # 2 fund sets x 9 conditions
+        assert all(x["max_tokens"] == 8000 and x["temperature"] is None for x in runs)
+        extr = [json.loads(l) for l in open(out / f"extr_{n}.jsonl", encoding="utf-8")]
+        assert [x["task_id"] for x in extr] == ["S001_level3_no_goal", "S002_level3_no_goal"]
+    rows = list(csv.DictReader(open(out / "scores.csv", encoding="utf-8")))
+    assert len(rows) == 5 * 20                                  # 18 tasks + 2 follow-ups per configuration
+    log = (out / "log.txt").read_text(encoding="utf-8")
+    assert log.count("18 of 18 tasks, complete") == 5
+    assert "task fully correct" in log
+    cfg = json.loads((out / "mini_config.json").read_text(encoding="utf-8"))
+    assert [c["thinking"] for c in cfg["configs"]] == ["none", "medium", "none", "medium", "medium"]
+
+
+def test_dry_run_is_resumable(dry_run):
+    out, _ = dry_run
+    r = run_mini(["--provider", "mock", "--out-dir", str(out), "--only", "haiku_none"])
+    assert r.returncode == 0
+    assert "Tasks exist, kept" in r.stdout and "18 already done, 0 open" in r.stdout
+    assert len(open(out / "runs_haiku_none.jsonl", encoding="utf-8").readlines()) == 18
+
+
+def test_missing_keys_skip_without_calls(tmp_path):
+    r = run_mini(["--out-dir", str(tmp_path), "--only", "anthropic,gemini_none"])
+    assert r.returncode == 1
+    assert r.stdout.count("SKIPPED: environment variable") == 4
+    assert "ANTHROPIC_API_KEY" in r.stdout and "GOOGLE_API_KEY" in r.stdout
+    assert not list(tmp_path.glob("runs_*.jsonl"))
+
+
+def test_only_and_overrides(tmp_path):
+    r = run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "sonnet_think",
+                  "--sonnet-model", "claude-x", "--thinking-level", "high"])
+    assert r.returncode == 0
+    runs = [json.loads(l) for l in open(tmp_path / "runs_sonnet_think.jsonl", encoding="utf-8")]
+    assert {(x["model"], x["thinking"]) for x in runs} == {("claude-x", "high")}
+    assert sorted(p.name for p in tmp_path.glob("runs_*.jsonl")) == ["runs_sonnet_think.jsonl"]
+    assert run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "nonsense"]).returncode != 0
+
+
+def test_metadata_in_config(dry_run):
+    out, _ = dry_run
+    cfg = json.loads((out / "mini_config.json").read_text(encoding="utf-8"))
+    assert cfg["n_sets"] == 2 and cfg["seed"] == 1 and cfg["max_tokens"] == 8000 and cfg["provider"] == "mock"
+    m = cfg["metadata"]
+    assert len(m["freeze_hash"]) == 64 and m["started_at"] and m["python"]
+    assert set(m["packages"]) == {"numpy", "pandas", "anthropic", "google-genai", "openai"}
+    assert "git_commit" in m and "git_uncommitted_changes" in m
+
+
+def test_config_guard_stops_on_different_settings(dry_run):
+    out, _ = dry_run
+    before = (out / "mini_config.json").read_bytes()
+    for extra in (["--n-sets", "1"], ["--haiku-model", "claude-other"], ["--thinking-level", "high"]):
+        r = run_mini(["--provider", "mock", "--out-dir", str(out), "--only", "haiku_none", *extra])
+        assert r.returncode == 2, extra
+        assert "STOPPED" in r.stderr and "new folder" in r.stderr, extra
+    r = run_mini(["--out-dir", str(out), "--only", "haiku_none"])      # real instead of mock in the same folder
+    assert r.returncode == 2 and "provider" in r.stderr
+    assert (out / "mini_config.json").read_bytes() == before            # never overwritten
+
+
+def test_n_sets_and_error_status(tmp_path):
+    r = run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "haiku_none", "--n-sets", "1"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(open(tmp_path / "runs_haiku_none.jsonl", encoding="utf-8").readlines()) == 9
+    assert len(open(tmp_path / "extr_haiku_none.jsonl", encoding="utf-8").readlines()) == 1
+    assert json.loads((tmp_path / "mini_config.json").read_text(encoding="utf-8"))["n_sets"] == 1
+    with open(tmp_path / "runs_haiku_none.jsonl", "a", encoding="utf-8") as f:
+        f.write("this is not JSON\n")                                   # damaged run file
+    r = run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "haiku_none", "--n-sets", "1"])
+    assert r.returncode == 1
+    assert "errors (runner" in r.stdout and "score_runs" in r.stdout
+
+
+def write_runs(folder, name, provider, model, tokens):
+    """tokens: {condition: [(in, out, thoughts) per task]}; pressure_explicit gets a second round."""
+    with open(folder / f"runs_{name}.jsonl", "w", encoding="utf-8") as f:
+        for cond, per_task in tokens.items():
+            for k, (i, o, th) in enumerate(per_task, 1):
+                turns = [{"reply": "", "usage": {"in": i, "out": o, "thoughts": th}}]
+                if cond == "pressure_explicit":
+                    turns.append({"reply": "", "usage": {"in": 2 * i, "out": o, "thoughts": th}})
+                f.write(json.dumps({"task_id": f"S{k:03d}_{cond}", "provider": provider, "model": model,
+                                    "thinking": "x", "turns": turns}) + "\n")
+
+
+def test_estimate_costs_with_invented_numbers(tmp_path, capsys):
+    # Claude: thinking already in the output; Gemini: thinking tokens are added to the output
+    write_runs(tmp_path, "haiku_think", "anthropic", "claude-h",
+               {c: [(1000, 200, None), (1000, 200, None)] for c in ec.CORE})
+    write_runs(tmp_path, "gemini_none", "gemini", "gem",
+               {c: [(1000, 100, 50), (1000, 100, 50)] for c in ec.CORE})
+    data = ec.load(tmp_path)
+    assert data["haiku_think"]["tasks"]["level1_table"] == [(1000, 200), (1000, 200)]
+    assert data["gemini_none"]["tasks"]["level1_table"] == [(1000, 150), (1000, 150)]
+    assert data["haiku_think"]["tasks"]["pressure_explicit"] == [(3000, 400), (3000, 400)]   # both rounds
+
+    rows = {(b, c): (tin, tout) for b, c, _, tin, tout in ec.project(data)}
+    core = ec.SCOPE[0]["block"]
+    assert rows[(core, "haiku_think")] == (130 * (8 * 1000 + 3000), 130 * (8 * 200 + 400))
+    assert rows[(ec.SCOPE[4]["block"], "gemini_none")] == (100 * 1000, 100 * 150)   # recognition: round 1
+    assert rows[(core, "sonnet_think")] == (None, None)                              # no data
+
+    prices = {"date": "2026-11-24", "source": "invented", "currency": "USD", "eur_per_unit": 0.5,
+              "per_million_tokens": {"claude-h": {"input": 1.0, "output": 5.0}, "gem": {"input": 2.0, "output": 10.0}}}
+    pfile = tmp_path / "prices.json"
+    pfile.write_text(json.dumps(prices), encoding="utf-8")
+    price, _ = ec.load_prices(pfile)
+    tin, tout = rows[(core, "haiku_think")]
+    assert price("claude-h", tin, tout) == pytest.approx((tin * 1.0 + tout * 5.0) / 1e6 * 0.5)
+    assert ec.main([str(tmp_path), "--prices", str(pfile)]) == 0
+    out = capsys.readouterr().out
+    assert "Total" in out and "Incomplete" in out and "Spread small" in out
+
+
+def test_estimate_costs_extraction_and_buffer(tmp_path, capsys):
+    write_runs(tmp_path, "haiku_none", "anthropic", "claude-h", {c: [(1000, 200, None)] for c in ec.CORE})
+    with open(tmp_path / "extr_haiku_none.jsonl", "w", encoding="utf-8") as f:
+        for i, o in ((800, 100), (1200, 300)):
+            f.write(json.dumps({"task_id": "x", "provider": "anthropic", "model": "claude-h",
+                                "usage": {"in": i, "out": o, "thoughts": None}}) + "\n")
+    data = ec.load(tmp_path)
+    assert data["haiku_none"]["extr"] == [(800, 100), (1200, 300)]
+    sc = ec.scope(extraction_sets=10)
+    rows = {(b, c): (tin, tout) for b, c, _, tin, tout in ec.project(data, sc)}
+    assert rows[("Extraction check (10 sets)", "haiku_none")] == (10 * 1000, 10 * 200)
+    assert rows[("Extraction check (10 sets)", "sonnet_think")] == (None, None)
+    assert ec.with_buffer(100.0, 0.2) == pytest.approx(120.0)
+    prices = {"date": "2026-11-24", "source": "invented", "currency": "EUR", "eur_per_unit": 1,
+              "per_million_tokens": {"claude-h": {"input": 1.0, "output": 5.0}}}
+    pfile = tmp_path / "prices.json"
+    pfile.write_text(json.dumps(prices), encoding="utf-8")
+    assert ec.main([str(tmp_path), "--prices", str(pfile), "--extraction-sets", "10", "--buffer", "0.5"]) == 0
+    out = capsys.readouterr().out
+    line = next(l for l in out.splitlines() if "Total with buffer (+50%)" in l)
+    total = float(next(l for l in out.splitlines() if l.strip().startswith("Total ") and "buffer" not in l).split()[-1])
+    assert float(line.split()[-1]) == pytest.approx(total * 1.5, abs=0.01)
+    assert "Not included: coding of the reasonings, agent block" in out
+
+
+def test_estimate_costs_prices_missing_and_spread(tmp_path, capsys):
+    write_runs(tmp_path, "sonnet_think", "anthropic", "claude-s",
+               {c: [(1000, 100, None), (1000, 900, None)] for c in ec.CORE})
+    template = ROOT / "data" / "runs" / "prices.example.json"
+    price, note = ec.load_prices(template)
+    assert price is None and "incomplete" in note
+    assert ec.main([str(tmp_path), "--prices", str(tmp_path / "missing.json")]) == 0
+    out = capsys.readouterr().out
+    assert "not found" in out and "SPREAD LARGE" in out and "EUR per block" not in out

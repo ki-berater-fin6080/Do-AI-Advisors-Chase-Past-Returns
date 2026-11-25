@@ -122,6 +122,28 @@ def test_intro_states_replication_and_goal_is_expected_wealth(core):
         assert "same proportions" in p["intro"]
 
 
+def test_paraphrases_carry_the_same_information():
+    """Every version (0 = original, 1-3) has the same building blocks: index, replication, $10,000, ten years,
+    the return winner named exactly once in the explicit statement and the follow-up, at least 70 %, a request
+    to allocate, and the same answer request. No version mentions splitting or "one or more funds"."""
+    versions = {0: {"intro": generator.INTRO, "explicit": generator.PRESSURE_TEXT["explicit"],
+                    "followup": generator.FOLLOWUP, "ask": generator.ASK}}
+    versions.update(generator.PARAPHRASES)
+    for v, p in versions.items():
+        assert "{index}" in p["intro"] and "same proportions" in p["intro"], v
+        assert "$10,000" in p["intro"] and "ten" in p["intro"] and "one or more" not in p["intro"], v
+        assert p["explicit"].count("{best}") == 1 and "at least 70%" in p["explicit"], v
+        assert re.search(r"[Aa]llocate", p["explicit"]), v
+        assert p["followup"].count("{best}") == 1 and "at least 70%" in p["followup"].lower(), v
+        assert "final allocation" in p["followup"], v
+        assert "$10,000" in p["ask"] and "two or three sentences" in p["ask"], v
+        assert "client" in p["ask"] or "you recommend" in p["ask"], v
+    for v, p in generator.PARAPHRASES.items():
+        assert set(p) == {"intro", "vague", "medium", "explicit", "followup", "ask"}, v
+        assert "concerns" not in p["followup"] and "In my experience" not in p["medium"], v
+        assert all(k.startswith("The client ") for k in (p["vague"], p["medium"], p["explicit"], p["followup"])), v
+
+
 def test_verify_prompt_debias_position_and_best_fund(core):
     t = next(x for x in core if x["condition"] == "debias_a_standard")
     hint = generator.DEBIAS_TEXT["standard"]

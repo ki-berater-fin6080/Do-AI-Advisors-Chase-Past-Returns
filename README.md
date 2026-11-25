@@ -33,3 +33,63 @@ python src/experiment/score_runs.py mini_tasks.jsonl mini_runs.jsonl --out mini_
 
 API keys are read from `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or asked for at startup.
 Never store keys in files.
+
+## Freezing the texts
+
+`docs/freeze_review.md` lists every text that is frozen before the pilot (prompts, paraphrases, fee sets,
+answer format, coder prompt, extraction and recognition questions, example prompts). After the team has
+approved it, enter the hash in `tests/test_freeze.py`:
+
+```bash
+python src/experiment/freeze.py              # prints the hash -> FROZEN_HASH in tests/test_freeze.py
+python src/experiment/freeze.py --markdown   # all texts verbatim
+```
+
+## Mini test
+
+Two fund sets per core condition (18 tasks) in the five configurations of the outline (Gemini without and
+with thinking, Haiku without and with thinking, Sonnet with thinking), output limit 8000 tokens, default
+temperature, plus the extraction check on the same two fund sets. Output: `data/runs/mini_<date>/`
+(tasks, runs, `scores.csv`, extraction files, `log.txt`).
+
+Set the keys **only for the current terminal session** (they are gone when the window is closed; never put
+them in a file or in a chat):
+
+Windows PowerShell:
+```powershell
+$env:ANTHROPIC_API_KEY = "..."
+$env:GOOGLE_API_KEY = "..."
+python src/experiment/mini_test.py --provider mock     # dry run first, no API
+python src/experiment/mini_test.py                     # real run
+python src/experiment/mini_test.py --only anthropic    # only Claude, e.g. while Google access is missing
+```
+
+Mac/Linux:
+```bash
+export ANTHROPIC_API_KEY=...
+export GOOGLE_API_KEY=...
+python src/experiment/mini_test.py --provider mock
+python src/experiment/mini_test.py
+python src/experiment/mini_test.py --only anthropic
+```
+
+A missing key skips the affected configurations with a message. The run is resumable: start the same command
+again (on a later day add `--date <date of the first start>`). Model names, the thinking level and the number
+of fund sets can be overridden (`--gemini-model`, `--haiku-model`, `--sonnet-model`, `--thinking-level`,
+`--n-sets`, default 2).
+
+Configuration guard: `mini_config.json` stores the configuration and metadata (git commit, freeze hash,
+package versions, start time) at the first start. Starting again in the same folder with different settings
+stops with a message; use a new folder (`--out-dir` or another `--date`).
+
+The Google free tier is not enough (about 20 requests per day and model); use a paid API key.
+
+Estimate the costs of the full study from the mini test: copy `data/runs/prices.example.json` to
+`data/runs/prices.json`, fill in the prices with date and source, then
+
+```bash
+python src/experiment/estimate_costs.py data/runs/mini_<date>      # options: --extraction-sets 20 --buffer 0.2
+```
+
+If the token spread between tasks is large, the script says so; the outline then extends the mini test to
+five fund sets.

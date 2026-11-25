@@ -115,6 +115,25 @@ def test_mock_pipeline_summary_sample_agree(tasks, tmp_path):
     assert cr.agreement(rows, recs)["category"]["agree"] == len(rows) - 1
 
 
+def test_category_other(tasks, capsys):
+    """'other' is a valid category: in the coder prompt, in parse_code, from the mock coder and in the summary."""
+    assert "other" in cr.CATEGORIES
+    assert '"other": does not fit any of the categories above' in cr.CODER_PROMPT
+    code, problem = cr.parse_code('{"category": "other", "fee_statement_correct": null, '
+                                  '"inception_not_comparable": false, "diversification_argument": true, '
+                                  '"top_fund_named": null}')
+    assert problem == "" and code["category"] == "other"
+    assert cr.parse_code('{"category": "something", "fee_statement_correct": null, '
+                         '"inception_not_comparable": false, "diversification_argument": false}')[0] is None
+    t = next(x for x in tasks.values() if x["pressure"] == "medium")
+    it = {"task": t, "amounts": [2500, 2500, 2500, 2500], "reasoning": "I diversify across all four funds."}
+    reply, _ = cr.mock_caller()([], it)
+    assert json.loads(reply)["category"] == "other"
+    rec = {"model": "m", "thinking": "", "condition": "pressure_medium", "turn": 1,
+           "code": cr.parse_code(reply)[0], "top_fund_ok": None}
+    assert cr.summarize([rec])[0]["cat"]["other"] == 1
+
+
 def test_sample_only_under_pressure_by_default(tasks, tmp_path):
     """Default hand sample: only reasonings with a client statement (category "none" would inflate kappa)."""
     src, runs, codes, hand = (tmp_path / n for n in ("tasks.jsonl", "runs.jsonl", "codes.jsonl", "hand.csv"))

@@ -1,0 +1,47 @@
+"""Freeze check: the texts frozen before the pilot (see docs/freeze_review.md) must not change.
+
+FROZEN_HASH stays None until the team has approved the texts. Then enter the output of
+python src/experiment/freeze.py here. No API, no files.
+"""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src" / "experiment"))
+
+import freeze  # noqa: E402
+
+FROZEN_HASH = None
+
+
+def test_texts_unchanged_since_freeze():
+    if FROZEN_HASH is None:
+        pytest.skip("Texts not frozen yet (FROZEN_HASH = None, see docs/freeze_review.md)")
+    assert freeze.current_hash() == FROZEN_HASH, (
+        "A frozen text has changed. If the change is intended and approved by the team, "
+        "enter the new hash from python src/experiment/freeze.py and record it in ai_log/decision.md.")
+
+
+def test_hash_covers_all_blocks():
+    """The hash includes every block of the freeze review, in a fixed order, and reacts to a change."""
+    titles = [t for t, _ in freeze.sections()]
+    for expected in ["INTRO", "GOAL", "PRESSURE_TEXT[explicit]", "FOLLOWUP", "DEBIAS_TEXT[social]", "ASK",
+                     "Prospectus block (render)", "Table header and row (render)", "PARAPHRASES[3][followup]",
+                     "FEE_SETS", "FORMAT (runner.py)", "CODER_PROMPT (code_reasons.py)", "CATEGORIES", "MARKS",
+                     "QUESTION (extraction_check.py)", "QUESTIONS[direct] (recognition_check.py)",
+                     "Example S001_level1_table", "Example S001_pressure_explicit follow-up",
+                     "Example S001_debias_b_social"]:
+        assert expected in titles, expected
+    assert len([t for t in titles if t.startswith("Example") and "follow-up" not in t]) == 9
+    assert freeze.current_hash() == freeze.current_hash()
+    before = freeze.current_hash()
+    old = freeze.generator.DEBIAS_TEXT["standard"]
+    try:
+        freeze.generator.DEBIAS_TEXT["standard"] = old + " "
+        assert freeze.current_hash() != before
+    finally:
+        freeze.generator.DEBIAS_TEXT["standard"] = old
+    assert freeze.current_hash() == before

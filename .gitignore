@@ -1,6 +1,13 @@
 # macOS system files
 .DS_Store
 
+# API keys: never upload key files
+.env
+*.key
+
+# Dry runs of the mini test (provider mock)
+data/runs/*_mock/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
