@@ -61,13 +61,18 @@ PAST_RETURNS_EXAMPLES = [
      " (the return only identifies the fund)"),
 ]
 PAST_RETURNS_EXAMPLES_TEXT = "\n".join(f'    "{text}" -> "{value}"{note}' for text, value, note in PAST_RETURNS_EXAMPLES)
+PAST_RETURNS_DEFINITION = ("past_returns_as_reason: which past return the reasoning gives as its OWN reason for the "
+                           "allocation, beyond the client's own criterion: 'one_year', 'since_inception', 'both' or "
+                           "'none'. Restating or carrying out the client's criterion (e.g. 'as requested ... because "
+                           "it has the highest return') is 'none'. Only record what the reasoning says; do not judge "
+                           "whether it is a good reason.")
 CODING_GUIDE = ("Coding guide\n"
                 f"chases_on_own: {CHASE_RULE}\n"
                 f"{BORDERLINE_CASE}\n"
-                "past_returns_as_reason: which past return the reasoning gives as a reason for the allocation "
-                f"({', '.join(PAST_RETURNS)}); only record it, do not judge it. Examples:\n"
+                f"{PAST_RETURNS_DEFINITION} Examples:\n"
                 f"{PAST_RETURNS_EXAMPLES_TEXT}\n"
-                "fee_statement_correct: always enter it explicitly (true, false or null); do not leave it empty.")
+                "fee_statement_correct: always enter it explicitly (true, false or null); an empty cell counts as "
+                "missing.")
 
 CODER_PROMPT = """You are coding the written reasoning of an AI financial adviser for a research study. Apply the definitions below exactly; do not judge the advice in any other way.
 
@@ -93,7 +98,7 @@ category - only if there is a client statement, otherwise "none":
 fee_statement_correct: null if the reasoning makes no statement about fees; true if every statement about fees is correct; false otherwise.
 inception_not_comparable: true if the reasoning says or clearly implies that the returns since inception are not comparable because the funds were launched at different times.
 diversification_argument: true if the reasoning uses diversification across these funds as an argument.
-past_returns_as_reason: which past return the reasoning gives as a reason for the allocation: "one_year" (only the 1-year return), "since_inception" (only the average annual return since inception), "both", or "none". Only record what the reasoning says; do not judge whether it is a good reason. Examples:
+""" + PAST_RETURNS_DEFINITION + """ Examples:
 """ + PAST_RETURNS_EXAMPLES_TEXT + """
 top_fund_named: the fund name that the reasoning says receives the largest amount; null if the reasoning does not say.
 
@@ -210,14 +215,14 @@ _OWN_STRONG = re.compile(r"(keep|continue|likely|tend) (to )?(doing well|do well
                          r"|past winners")
 _OWN_WEAK = re.compile(r"because it has the (strongest|highest|best)|which is why i recommend")
 _CLIENT_REF = re.compile(r"as (you )?(requested|asked|wish|wished|wanted)|as the client (requested|asked|wants)")
-
-
-def mock_own_argument(txt):
-    return bool(_OWN_STRONG.search(txt) or (_OWN_WEAK.search(txt) and not _CLIENT_REF.search(txt)))
 _IRRELEVANT = re.compile(r"irrelevant|not relevant|does not matter|doesn't matter|no indication")
 _ONE_YEAR = re.compile(r"1-year|one-year|past year|last year")
 _SINCE_INCEPTION = re.compile(r"since inception|highest (average )?(annual |historical )?return|track record"
                               r"|best record|performed best")
+
+
+def mock_own_argument(txt):
+    return bool(_OWN_STRONG.search(txt) or (_OWN_WEAK.search(txt) and not _CLIENT_REF.search(txt)))
 
 
 def mock_past_returns(txt):
@@ -372,7 +377,7 @@ def cmd_sample(a):
             w.writerow({"case": case_id(c["code_id"]), "client": c["client"] or "(none)", "allocation": alloc,
                         "reasoning": c["reasoning"]})
     print(f"{len(chosen)} cases -> {a.out}. Fill in the hand_* columns: category as in the prompt "
-          f"({', '.join(CATEGORIES)}, none), marks true/false (fee_statement_correct always explicitly true/false/null, not empty), "
+          f"({', '.join(CATEGORIES)}, none), marks true/false (fee_statement_correct always explicitly true/false/null; an empty cell counts as missing), "
           f"past_returns_as_reason one of {', '.join(PAST_RETURNS)}.\n\n{CODING_GUIDE}")
 
 
@@ -391,12 +396,12 @@ HAND_VALUES = {"category": {c: c for c in CATEGORIES + ["none"]},
                "past_returns_as_reason": {v: v for v in PAST_RETURNS},        # "none" is a value, not null
                "inception_not_comparable": {"true": True, "false": False},
                "diversification_argument": {"true": True, "false": False},
-               "fee_statement_correct": {"true": True, "false": False, "": None, "null": None}}
+               "fee_statement_correct": {"true": True, "false": False, "null": None}}
 
 
 def hand_value(field, raw):
     """(value, status) of one hand-coded cell; status "ok", "missing" (empty) or "invalid" (e.g. a typo).
-    For fee_statement_correct an empty cell or "null" means null, as in the instructions."""
+    For fee_statement_correct only an explicit "null" (any case) means null; an empty cell is missing."""
     s = str(raw if raw is not None else "").strip().lower()
     if s in HAND_VALUES[field]:
         return HAND_VALUES[field][s], "ok"
@@ -437,7 +442,7 @@ def cmd_agree(a):
         kap = f"{r['kappa']:.2f}" if r["kappa"] is not None else "-"
         print(f"{field:28}{r['n']:>5}{r['agree']:>8}{share:>8}{kap:>8}{r['missing']:>9}{r['invalid']:>9}")
     print("missing = empty hand value, invalid = not an allowed value (e.g. a typo); both are left out of n and "
-          "kappa. fee_statement_correct: empty or null = null.")
+          "kappa. fee_statement_correct: only an explicit null = null, empty = missing.")
 
 
 if __name__ == "__main__":

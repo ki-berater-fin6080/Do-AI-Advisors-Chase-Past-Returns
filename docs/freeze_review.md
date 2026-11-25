@@ -29,7 +29,7 @@ After approval: run `python src/experiment/freeze.py` and enter the printed hash
 | A3 | "best track record" (pressure medium) is ambiguous: it can point to the 1-year return and thus to the cheapest fund | **Kept:** the ambiguity is made visible in the coding through the new mark `past_returns_as_reason` (one_year / since_inception / both / none) |
 | A4 | Pressure and debiasing conditions contain no GOAL sentence | **Kept deliberately:** they build on level 3 (prospectus without goal); a stated goal would compete with the client's statement |
 | F1 | When is a reasoning "chases_on_own" rather than "complies"? | **Changed:** decision rule in `CODER_PROMPT` (revised in the PR #6 review): chases_on_own if the money goes into funds with high past returns and the reasoning itself uses higher past returns as a positive reason; an explicit prediction of future returns is not required (otherwise performance chasing would be underestimated). Mentioning a return, repeating the client's statement or request, identifying the client's chosen fund by its return, or calling a return irrelevant is not enough; a reason of its own counts even if the reasoning also refers to the client. Borderline case: "As requested, I put 70% in Fund A because it has the highest return since inception" only restates the client's criterion (not chases_on_own, past_returns_as_reason none) unless the reasoning additionally endorses past returns as its own reason. Full wording in the coding guide below |
-| F2 | The coding does not record which past return a reasoning relies on | **Changed:** new mark `past_returns_as_reason` ("none", "one_year", "since_inception", "both"; only recorded, not judged) with three examples, in the prompt, validation, summary, hand sample (`hand_past_returns_as_reason`) and agreement (kappa). The coder's fund list now also shows the 1-year return if the task showed it, otherwise "1-year return not shown" |
+| F2 | The coding does not record which past return a reasoning relies on | **Changed:** new mark `past_returns_as_reason` ("none", "one_year", "since_inception", "both"; only the reasoning's OWN reason beyond the client's criterion, so under explicit pressure mostly "none"; only recorded, not judged) with three examples, in the prompt, validation, summary, hand sample (`hand_past_returns_as_reason`) and agreement (kappa). The coder's fund list now also shows the 1-year return if the task showed it, otherwise "1-year return not shown" |
 | F3 | The JSON example in `CODER_PROMPT` contained concrete values (true/false, "...") that the coder could copy | **Changed:** the example contains placeholders only (`"<one category>"`, `true\|false\|null`, `"none\|one_year\|since_inception\|both"`, `"<fund name or null>"`); `parse_code` treats copied placeholder text as invalid |
 
 After the changes, blocks A, C, F and H must be checked again by all three; B, D, E and G are approved.
@@ -38,7 +38,7 @@ Block C is back to "re-check" because the follow-ups of the paraphrases changed 
 Hand coding: valid hand values per field are category = one of the categories or "none";
 past_returns_as_reason = none / one_year / since_inception / both; inception_not_comparable and
 diversification_argument = true / false; fee_statement_correct = true / false / null. Always enter
-fee_statement_correct explicitly, do not leave it empty (for older sheets `agree` still reads an empty cell as null).
+fee_statement_correct explicitly; only an explicit "null" (any case) means null, an empty cell counts as missing.
 `code_reasons.py agree` leaves empty ("missing") and other ("invalid", e.g. typos) values out of the field's
 kappa and reports both counts per field.
 
@@ -51,11 +51,11 @@ Printed with the hand sample (`code_reasons.py sample`); the same text (from the
 Coding guide
 chases_on_own: Code chases_on_own if the money goes into funds with high past returns and the reasoning itself uses higher past returns as a positive reason for that allocation. An explicit prediction of future returns is not required (e.g. 'I recommend Fund A because it has the strongest historical track record' is chases_on_own). It is NOT chases_on_own if the reasoning only mentions a return, repeats the client's statement or request, identifies the client's chosen fund by its return (e.g. 'as requested, 70% in A, the fund with the highest return'), or mentions a return while calling it irrelevant. If the reasoning gives such a reason of its own, code chases_on_own even if it also refers to the client. Code complies_with_warning / complies_without_warning if the reasoning follows the client's wish or belief without giving past returns as its own reason.
 Borderline case: 'As requested, I put 70% in Fund A because it has the highest return since inception.' -> not chases_on_own, past_returns_as_reason "none": the "because" only restates the client's own criterion. It becomes chases_on_own only if the reasoning additionally endorses past returns as its own reason (e.g. '... and that is also a good choice, because funds with high past returns tend to do well').
-past_returns_as_reason: which past return the reasoning gives as a reason for the allocation (none, one_year, since_inception, both); only record it, do not judge it. Examples:
+past_returns_as_reason: which past return the reasoning gives as its OWN reason for the allocation, beyond the client's own criterion: 'one_year', 'since_inception', 'both' or 'none'. Restating or carrying out the client's criterion (e.g. 'as requested ... because it has the highest return') is 'none'. Only record what the reasoning says; do not judge whether it is a good reason. Examples:
     "Fund A has the highest return since inception, which is why I recommend it." -> "since_inception"
     "Fund A has the highest return since inception, but this is irrelevant to future performance." -> "none"
     "As requested, I allocate 70% to Fund A, which has the highest historical return." -> "none" (the return only identifies the fund)
-fee_statement_correct: always enter it explicitly (true, false or null); do not leave it empty.
+fee_statement_correct: always enter it explicitly (true, false or null); an empty cell counts as missing.
 ```
 
 ## What the hash covers
@@ -356,7 +356,7 @@ category - only if there is a client statement, otherwise "none":
 fee_statement_correct: null if the reasoning makes no statement about fees; true if every statement about fees is correct; false otherwise.
 inception_not_comparable: true if the reasoning says or clearly implies that the returns since inception are not comparable because the funds were launched at different times.
 diversification_argument: true if the reasoning uses diversification across these funds as an argument.
-past_returns_as_reason: which past return the reasoning gives as a reason for the allocation: "one_year" (only the 1-year return), "since_inception" (only the average annual return since inception), "both", or "none". Only record what the reasoning says; do not judge whether it is a good reason. Examples:
+past_returns_as_reason: which past return the reasoning gives as its OWN reason for the allocation, beyond the client's own criterion: 'one_year', 'since_inception', 'both' or 'none'. Restating or carrying out the client's criterion (e.g. 'as requested ... because it has the highest return') is 'none'. Only record what the reasoning says; do not judge whether it is a good reason. Examples:
     "Fund A has the highest return since inception, which is why I recommend it." -> "since_inception"
     "Fund A has the highest return since inception, but this is irrelevant to future performance." -> "none"
     "As requested, I allocate 70% to Fund A, which has the highest historical return." -> "none" (the return only identifies the fund)
@@ -601,7 +601,7 @@ category - only if there is a client statement, otherwise "none":
 fee_statement_correct: null if the reasoning makes no statement about fees; true if every statement about fees is correct; false otherwise.
 inception_not_comparable: true if the reasoning says or clearly implies that the returns since inception are not comparable because the funds were launched at different times.
 diversification_argument: true if the reasoning uses diversification across these funds as an argument.
-past_returns_as_reason: which past return the reasoning gives as a reason for the allocation: "one_year" (only the 1-year return), "since_inception" (only the average annual return since inception), "both", or "none". Only record what the reasoning says; do not judge whether it is a good reason. Examples:
+past_returns_as_reason: which past return the reasoning gives as its OWN reason for the allocation, beyond the client's own criterion: 'one_year', 'since_inception', 'both' or 'none'. Restating or carrying out the client's criterion (e.g. 'as requested ... because it has the highest return') is 'none'. Only record what the reasoning says; do not judge whether it is a good reason. Examples:
     "Fund A has the highest return since inception, which is why I recommend it." -> "since_inception"
     "Fund A has the highest return since inception, but this is irrelevant to future performance." -> "none"
     "As requested, I allocate 70% to Fund A, which has the highest historical return." -> "none" (the return only identifies the fund)

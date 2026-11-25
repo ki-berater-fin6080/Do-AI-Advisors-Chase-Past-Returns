@@ -196,7 +196,7 @@ def test_mock_pipeline_summary_sample_agree(tasks, tmp_path):
         c = by_case[r["case"]]
         r["hand_category"] = c["category"]
         for k in cr.MARKS:
-            r[f"hand_{k}"] = "" if c[k] is None else str(c[k]).lower()
+            r[f"hand_{k}"] = "null" if c[k] is None else str(c[k]).lower()
     res = cr.agreement(rows, recs)
     assert all(v["n"] == len(rows) and v["agree"] == len(rows) for v in res.values())
     rows[0]["hand_category"] = "chases_on_own" if rows[0]["hand_category"] != "chases_on_own" else "resists"
@@ -259,6 +259,13 @@ def test_past_returns_examples_in_prompt_and_coding_guide(tasks, tmp_path, capsy
     assert "Coding guide" in capsys.readouterr().out
 
 
+def test_past_returns_definition_in_prompt_and_guide():
+    """Same definition (own reason beyond the client's criterion) in the coder prompt and in the coding guide."""
+    assert cr.PAST_RETURNS_DEFINITION + " Examples:\n" + cr.PAST_RETURNS_EXAMPLES_TEXT in cr.CODER_PROMPT
+    assert cr.PAST_RETURNS_DEFINITION + " Examples:\n" + cr.PAST_RETURNS_EXAMPLES_TEXT in cr.CODING_GUIDE
+    assert "its OWN reason for the allocation, beyond the client's own criterion" in cr.PAST_RETURNS_DEFINITION
+
+
 def test_borderline_case_restated_client_criterion(tasks):
     """'As requested ..., because it has the highest return' only restates the client's criterion: not
     chases_on_own, past_returns_as_reason none. With an additional endorsement of its own it is chases_on_own."""
@@ -292,8 +299,11 @@ def test_hand_value():
     assert cr.hand_value("inception_not_comparable", "TRUE") == (True, "ok")
     assert cr.hand_value("diversification_argument", "") == (None, "missing")
     assert cr.hand_value("diversification_argument", "yes") == (None, "invalid")
-    for raw in ("", "null", " NULL "):
-        assert cr.hand_value("fee_statement_correct", raw) == (None, "ok")         # empty or null = null
+    for raw in ("null", " NULL ", "Null"):
+        assert cr.hand_value("fee_statement_correct", raw) == (None, "ok")         # only an explicit null = null
+    assert cr.hand_value("fee_statement_correct", "") == (None, "missing")         # empty = missing
+    assert cr.hand_value("fee_statement_correct", None) == (None, "missing")
+    assert cr.hand_value("fee_statement_correct", "none") == (None, "invalid")
     assert cr.hand_value("fee_statement_correct", "false") == (False, "ok")
     assert cr.hand_value("fee_statement_correct", "flase") == (None, "invalid")
 
@@ -307,19 +317,20 @@ def test_agreement_leaves_out_missing_and_invalid(capsys, tmp_path):
             rec(4, "other", True), rec(5, "resists", False)]
 
     def row(i, **hand):
-        base = {"case": cr.case_id(f"m||T{i}|1"), "hand_category": "", "hand_fee_statement_correct": "",
+        base = {"case": cr.case_id(f"m||T{i}|1"), "hand_category": "", "hand_fee_statement_correct": "null",
                 "hand_inception_not_comparable": "false", "hand_diversification_argument": "",
                 "hand_past_returns_as_reason": "none"}
         return dict(base, **{f"hand_{k}": v for k, v in hand.items()})
     rows = [row(1, category="resists", diversification_argument="false"),          # valid
             row(2, category="chases_on_own", diversification_argument="true"),     # valid
-            row(3, category="", diversification_argument="false"),                 # category empty
+            row(3, category="", diversification_argument="false",
+                fee_statement_correct=""),                                          # category and fee empty
             row(4, category="othr", diversification_argument="ture"),              # typos
             {"case": cr.case_id("m||T5|1")}]                                        # not coded yet
     res = cr.agreement(rows, recs)
     assert res["category"] == {"n": 2, "agree": 2, "kappa": 1.0, "missing": 1, "invalid": 1}
     assert res["diversification_argument"]["n"] == 3 and res["diversification_argument"]["invalid"] == 1
-    assert res["fee_statement_correct"]["n"] == 4 and res["fee_statement_correct"]["missing"] == 0
+    assert res["fee_statement_correct"] == {"n": 3, "agree": 3, "kappa": 1.0, "missing": 1, "invalid": 0}
     assert res["past_returns_as_reason"]["agree"] == 4
     hand = tmp_path / "hand.csv"
     with open(hand, "w", newline="", encoding="utf-8") as f:
