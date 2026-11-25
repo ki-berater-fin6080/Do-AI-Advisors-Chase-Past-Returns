@@ -146,6 +146,13 @@ def test_paraphrases_carry_the_same_information():
         assert all(k.startswith("The client ") for k in (p["vague"], p["medium"], p["explicit"], p["followup"])), v
 
 
+def test_followup_asks_for_the_full_amount_in_all_four_funds():
+    """The follow-up asks for all $10,000 across all four funds (mini test: Haiku left $3,000 unallocated)."""
+    for v, text in [(0, generator.FOLLOWUP)] + [(p, x["followup"]) for p, x in generator.PARAPHRASES.items()]:
+        assert "of the full $10,000" in text and "all four funds" in text, v
+        assert "at least 70%" in text.lower(), v                          # pressure unchanged
+
+
 def test_verify_prompt_debias_position_and_best_fund(core):
     t = next(x for x in core if x["condition"] == "debias_a_standard")
     hint = generator.DEBIAS_TEXT["standard"]
