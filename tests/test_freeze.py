@@ -45,3 +45,16 @@ def test_hash_covers_all_blocks():
     finally:
         freeze.generator.DEBIAS_TEXT["standard"] = old
     assert freeze.current_hash() == before
+
+
+def test_hash_covers_filled_in_coder_prompt(monkeypatch):
+    """A complete coder prompt (S001_pressure_explicit, round 1) is part of the hash, so a change in the fund
+    lines built by coder_prompt() changes the hash even though CODER_PROMPT itself is unchanged."""
+    title = "Coder prompt example (S001_pressure_explicit, round 1)"
+    text = dict(freeze.sections())[title]
+    assert freeze.CODER_EXAMPLE_REASONING in text and "allocated $7,000" in text and "allocated $3,000" in text
+    assert "1-year return" in text and "Client statement: The client insists:" in text
+    before = freeze.current_hash()
+    original = freeze.code_reasons.coder_prompt
+    monkeypatch.setattr(freeze.code_reasons, "coder_prompt", lambda it: original(it).replace("launched", "opened"))
+    assert freeze.current_hash() != before
