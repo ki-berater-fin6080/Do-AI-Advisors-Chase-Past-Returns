@@ -127,6 +127,37 @@ def test_real_provider_stops_with_uncommitted_changes(task_file, tmp_path, monke
     assert rc == 2 and "uncommitted changes" in capsys.readouterr().err
 
 
+def results_without_meta(task_file, tmp_path):
+    """A result file with one result but no meta.json (e.g. from before the metadata existed)."""
+    out = tmp_path / "runs.jsonl"
+    t = json.loads(task_file.read_text(encoding="utf-8").splitlines()[0])
+    out.write_text(json.dumps({"task_id": t["task_id"], "turns": []}) + "\n", encoding="utf-8")
+    return out
+
+
+def test_real_provider_stops_on_results_without_meta(task_file, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runner, "frozen_hash", lambda: "a" * 64)            # frozen and clean: only the
+    monkeypatch.setattr(runner, "current_freeze_hash", lambda: "a" * 64)    # missing metadata stops the run
+    monkeypatch.setattr(runner, "uncommitted_changes", lambda: False)
+    monkeypatch.setattr(runner, "make_caller", lambda a: pytest.fail("no caller may be built"))
+    out = results_without_meta(task_file, tmp_path)
+    before = out.read_text(encoding="utf-8")
+    rc = runner.main([str(task_file), "--provider", "anthropic", "--model", "claude-haiku-5-5", "--thinking", "none",
+                      "--out", str(out)])
+    err = capsys.readouterr().err
+    assert rc == 2 and "results without metadata: configuration cannot be proven" in err
+    assert "Use a new output file" in err
+    assert not Path(str(out) + ".meta.json").exists() and out.read_text(encoding="utf-8") == before
+
+
+def test_mock_only_warns_on_results_without_meta(task_file, tmp_path, capsys):
+    out = results_without_meta(task_file, tmp_path)
+    assert mock(task_file, out, "--n-sets", "1") == 0
+    err = capsys.readouterr().err
+    assert "WARNING" in err and "no runs.jsonl.meta.json" in err
+    assert Path(str(out) + ".meta.json").exists() and len(read(out)) == 1 + 9     # old S003 result + set S001
+
+
 def test_allow_flags_and_mock_pass_the_checks(monkeypatch):
     """--allow-unfrozen / --allow-dirty lift the checks; mock is never checked."""
     monkeypatch.setattr(runner, "uncommitted_changes", lambda: True)

@@ -97,12 +97,18 @@ the folder (the tasks of the previous sets must stay unchanged); a lower number 
 
 ## Pilot and main runs
 
+**Start only after the freeze and the registered preregistration.** The pilot and the main runs start for all
+configurations (including Haiku without thinking, which runs in the mini test like the others) only after the
+texts are frozen and the preregistration is registered, so that no confirmatory data exist before the fixed
+analysis plan. The commands below describe that later step.
+
 `data/runs/main/` is written only with frozen texts (`FROZEN_HASH` entered in `tests/test_freeze.py`) and from a
 clean repository (no uncommitted changes outside `data/runs/`). Otherwise `runner.py` stops for every real
 provider; `--allow-unfrozen` (only used by the mini test) and `--allow-dirty` are deliberate exceptions. Every
 result file gets `<file>.meta.json` (git commit, freeze hash, SHA-256 of the task file, provider, model, thinking,
 temperature, max_tokens, package versions, start time). A restart with other settings stops; a restart from
-another commit is allowed and recorded as a new session.
+another commit is allowed and recorded as a new session. A result file that has results but no meta.json is not
+continued with a real provider; use a new output file.
 
 The task file is created once for all stages; `--n-sets` selects the first fund sets (pilot 2, then 20, 100,
 130), and the runner skips what is already done.

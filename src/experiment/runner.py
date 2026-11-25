@@ -22,7 +22,8 @@ Metadata: next to the result file <out> the runner writes <out>.meta.json (git c
 hash and whether it equals FROZEN_HASH, SHA-256 of the task file, provider, model, thinking, temperature,
 max_tokens, Python and package versions, start time). A restart must use the same freeze hash, task file, provider,
 model, thinking, temperature and max_tokens, otherwise it stops. Another commit is allowed: a warning and a new
-entry in "sessions".
+entry in "sessions". A result file that already has results but no meta.json is not continued with a real
+provider (configuration cannot be proven); with mock only a warning.
 
 Protection of real data (every provider except mock): stops if the texts are not frozen (FROZEN_HASH in
 tests/test_freeze.py is None or differs from the current hash), unless --allow-unfrozen; stops if the repository
@@ -316,6 +317,10 @@ def main(argv=None):
         print("Use a new --out file, or start with the same settings to continue.", file=sys.stderr)
         return 2
     if not meta_path.exists() and os.path.exists(out) and os.path.getsize(out):
+        if a.provider != "mock":                     # real data: the configuration of these results is unknown
+            print(f"STOPPED: results without metadata: configuration cannot be proven. Use a new output file. "
+                  f"({out} has results but no {meta_path.name})", file=sys.stderr)
+            return 2
         print(f"WARNING: {out} already has results but no {meta_path.name}; the metadata only describe this "
               f"session.", file=sys.stderr)
     for w in warnings:
