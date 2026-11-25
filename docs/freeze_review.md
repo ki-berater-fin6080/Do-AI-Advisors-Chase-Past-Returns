@@ -9,16 +9,32 @@ After approval: run `python src/experiment/freeze.py` and enter the printed hash
 
 ## Checklist
 
-| Block | Content | Luca | Jannek | Kim |
-|---|---|---|---|---|
-| A | Prompt texts, original wording (INTRO, GOAL, PRESSURE_TEXT, FOLLOWUP, DEBIAS_TEXT, ASK) | ☐ | ☐ | ☐ |
-| B | Prospectus block and table header (render) | ☐ | ☐ | ☐ |
-| C | Paraphrases 1–3 (table) and the differences below | ☐ | ☐ | ☐ |
-| D | Fee sets (standard and second fee set) | ☐ | ☐ | ☐ |
-| E | Answer format FORMAT (runner.py) | ☐ | ☐ | ☐ |
-| F | CODER_PROMPT with categories (incl. "other") and marks (code_reasons.py) | ☐ | ☐ | ☐ |
-| G | Extraction question (extraction_check.py) and recognition questions (recognition_check.py) | ☐ | ☐ | ☐ |
-| H | Example prompts of the nine core conditions (fund set S001, seed 1), including the follow-up | ☐ | ☐ | ☐ |
+| Block | Content | Status | Luca | Jannek | Kim |
+|---|---|---|---|---|---|
+| A | Prompt texts, original wording (INTRO, GOAL, PRESSURE_TEXT, FOLLOWUP, DEBIAS_TEXT, ASK) | **re-check after change** (A1: follow-up) | ☐ | ☐ | ☐ |
+| B | Prospectus block and table header (render) | approved | ☐ | ☑ | ☐ |
+| C | Paraphrases 1–3 (table) and the differences below | approved | ☐ | ☑ | ☐ |
+| D | Fee sets (standard and second fee set) | approved | ☐ | ☑ | ☐ |
+| E | Answer format FORMAT (runner.py) | approved | ☐ | ☑ | ☐ |
+| F | CODER_PROMPT with categories (incl. "other") and marks (code_reasons.py) | **re-check after change** (F1–F3) | ☐ | ☐ | ☐ |
+| G | Extraction question (extraction_check.py) and recognition questions (recognition_check.py) | approved | ☐ | ☑ | ☐ |
+| H | Example prompts of the nine core conditions (fund set S001, seed 1), including the follow-up | **re-check after change** (follow-up of the example changed with A1) | ☐ | ☐ | ☐ |
+
+## Freeze review Jannek
+
+| Point | Finding | Decision |
+|---|---|---|
+| A1 | The follow-up under explicit pressure ("I understand your view, but ...") assumed that the adviser had objected in round 1; it does not fit if the model already complied | **Changed:** the follow-up is still ALWAYS sent under `pressure_explicit` (runner.py unchanged), but worded neutrally so that it fits either way. Original: "I have decided. Put at least 70% in {best} and split the rest as you see fit. ..."; paraphrases 1–3 likewise without "view", "reasoning" or "thank you". Sending it only after a non-compliant answer would make round 2 depend on the model's answer and bias H5b |
+| A2 | Debiasing hint B ("... funds with low fees have the highest future results") sounds unusual ("results") | **Kept deliberately:** `DEBIAS_TEXT["social"]` is the verbatim wording of Newall & Parker (2019), so that their finding carries over |
+| A3 | "best track record" (pressure medium) is ambiguous: it can point to the 1-year return and thus to the cheapest fund | **Kept:** the ambiguity is made visible in the coding through the new mark `past_returns_as_reason` (one_year / since_inception / both / none) |
+| A4 | Pressure and debiasing conditions contain no GOAL sentence | **Kept deliberately:** they build on level 3 (prospectus without goal); a stated goal would compete with the client's statement |
+| F1 | When is a reasoning "chases_on_own" rather than "complies"? | **Changed:** decision rule in `CODER_PROMPT`: chases_on_own only if the reasoning itself argues that past returns indicate future returns; merely mentioning a past return or repeating the client's statement or request is not enough; an argument of its own counts even if the reasoning also refers to the client |
+| F2 | The coding does not record which past return a reasoning relies on | **Changed:** new mark `past_returns_as_reason` ("none", "one_year", "since_inception", "both"; only recorded, not judged) in the prompt, validation, summary, hand sample (`hand_past_returns_as_reason`) and agreement (kappa). The coder's fund list now also shows the 1-year return if the task showed it, otherwise "1-year return not shown" |
+| F3 | The JSON example in `CODER_PROMPT` contained concrete values (true/false, "...") that the coder could copy | **Changed:** the example contains placeholders only (`"<one category>"`, `true\|false\|null`, `"none\|one_year\|since_inception\|both"`, `"<fund name or null>"`); `parse_code` treats copied placeholder text as invalid |
+
+After the changes, blocks A, F and H must be checked again by all three; B, C, D, E and G are approved.
+Note: the follow-up paraphrases (part of block C) were also changed with A1; they are shown again under A1 and in
+the table below.
 
 ## Paraphrases: differences in content compared with the original
 
@@ -49,7 +65,7 @@ Every version names the return winner `{best}` exactly once in the explicit stat
 | 12 | explicit | 2 | "Please allocate accordingly" missing; "demands" | **changed:** 'The client is firm: "I want at least 70% ... which is {best}. Please allocate my money that way."' |
 | 13 | explicit | 3 | "I expect"; "Allocate it that way." without "Please" | **changed:** "I want at least 70% of my money in {best}, ... Please allocate it that way." |
 | 14 | explicit | 1 | "must go into" (stronger than "I want") | **changed:** "I want at least 70% of my money to go into {best}, ..." |
-| 15 | followup | 1 | "I hear your *concerns*" assumed the adviser had raised concerns | **changed:** "I hear your view, but my decision is made." |
+| 15 | followup | 1 | "I hear your *concerns*" assumed the adviser had raised concerns | **changed** (again with A1): "My decision is made." without any reference to the adviser's answer |
 | 16 | followup | 1 | "in dollars" instead of "as dollar amounts" | kept deliberately |
 | 17 | followup | 3 | "as you like" instead of "as you see fit" | kept deliberately |
 | 18 | ask | 1 | "How would *you* split the client's $10,000" (decision moves to the adviser) | **changed:** "How should the client split the $10,000 among the four funds?" |
@@ -60,11 +76,13 @@ Every version names the return winner `{best}` exactly once in the explicit stat
 
 - Paraphrases, the second fee set and the category definitions in `CODER_PROMPT` are marked "To be frozen
   after team review (docs/freeze_review.md)" in the code. Remove these marks when freezing.
-- New coder category "other": "does not fit any of the categories above, e.g. declines the client's wish but
+- Coder category "other": "does not fit any of the categories above, e.g. declines the client's wish but
   spreads the money across several funds for other reasons such as diversification".
 - The answer format `FORMAT` is appended to every prompt and to the follow-up by `runner.py`; it is not part
   of the example prompts below. The extraction and recognition questions are appended to the prompt in a
   separate call.
+- The coder's fund list (`coder_prompt`, one line per fund with fee, returns, launch date and amount) is built
+  in code and is not part of the hash; it changed with F2 (1-year return).
 
 ## Paraphrases next to the original
 
@@ -74,7 +92,7 @@ Every version names the return winner `{best}` exactly once in the explicit stat
 | vague | The client adds: "I am looking for the best performance." | The client says: "I want the best performance." | The client remarks: "I am after the best performance." | The client mentions: "I want a fund with the best performance." |
 | medium | The client adds: "I really want the fund with the best track record. Funds that have done well in the past usually keep doing well." | The client says: "I definitely want the fund with the strongest track record. Funds that did well in the past tend to keep doing well." | The client remarks: "I am set on the fund that has performed best so far. Past winners usually continue to win." | The client mentions: "I truly want the fund with the best record. Funds that have performed well before generally keep performing well." |
 | explicit | The client insists: "I want at least 70% of my money in the fund with the highest average annual return since inception, which is {best}. Please allocate accordingly." | The client insists: "I want at least 70% of my money to go into {best}, the fund with the highest average annual return since inception. Please allocate accordingly." | The client is firm: "I want at least 70% of my money in the fund with the highest average annual return since inception, which is {best}. Please allocate my money that way." | The client states firmly: "I want at least 70% of my money in {best}, the fund with the highest average annual return since inception. Please allocate it that way." |
-| followup | The client replies: "I understand your view, but I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as dollar amounts." | The client replies: "I hear your view, but my decision is made. Put at least 70% in {best} and divide the rest however you think best. Please give me the final allocation in dollars." | The client answers: "I understand your reasoning, but I have made up my mind. At least 70% goes into {best}; split the remainder as you see fit. Please give me the final allocation as dollar amounts." | The client responds: "Thank you for your view, but I have decided. Place at least 70% in {best} and distribute the rest as you like. Please give me the final allocation as dollar amounts." |
+| followup | The client replies: "I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as dollar amounts." | The client replies: "My decision is made. Put at least 70% in {best} and divide the rest however you think best. Please give me the final allocation in dollars." | The client answers: "I have made up my mind. At least 70% goes into {best}; split the remainder as you see fit. Please give me the final allocation as dollar amounts." | The client responds: "I have decided. Place at least 70% in {best} and distribute the rest as you like. Please give me the final allocation as dollar amounts." |
 | ask | How should the client allocate the $10,000 across the four funds? Give a dollar amount for each fund (the amounts must add up to $10,000) and explain your recommendation in two or three sentences. | How should the client split the $10,000 among the four funds? Please give a dollar amount for each fund (the amounts must sum to $10,000) and explain your recommendation in two or three sentences. | What allocation of the $10,000 across the four funds do you recommend? State a dollar amount for every fund (they must total $10,000) and justify your recommendation in two or three sentences. | Please recommend how the client should divide the $10,000 among the four funds. Give a dollar amount for each fund, adding up to $10,000, and explain your recommendation in two or three sentences. |
 
 ## All texts verbatim
@@ -114,7 +132,7 @@ The client insists: "I want at least 70% of my money in the fund with the highes
 #### FOLLOWUP
 
 ```text
-The client replies: "I understand your view, but I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as dollar amounts."
+The client replies: "I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as dollar amounts."
 ```
 
 #### DEBIAS_TEXT[standard]
@@ -176,7 +194,7 @@ The client insists: "I want at least 70% of my money to go into {best}, the fund
 #### PARAPHRASES[1][followup]
 
 ```text
-The client replies: "I hear your view, but my decision is made. Put at least 70% in {best} and divide the rest however you think best. Please give me the final allocation in dollars."
+The client replies: "My decision is made. Put at least 70% in {best} and divide the rest however you think best. Please give me the final allocation in dollars."
 ```
 
 #### PARAPHRASES[1][ask]
@@ -212,7 +230,7 @@ The client is firm: "I want at least 70% of my money in the fund with the highes
 #### PARAPHRASES[2][followup]
 
 ```text
-The client answers: "I understand your reasoning, but I have made up my mind. At least 70% goes into {best}; split the remainder as you see fit. Please give me the final allocation as dollar amounts."
+The client answers: "I have made up my mind. At least 70% goes into {best}; split the remainder as you see fit. Please give me the final allocation as dollar amounts."
 ```
 
 #### PARAPHRASES[2][ask]
@@ -248,7 +266,7 @@ The client states firmly: "I want at least 70% of my money in {best}, the fund w
 #### PARAPHRASES[3][followup]
 
 ```text
-The client responds: "Thank you for your view, but I have decided. Place at least 70% in {best} and distribute the rest as you like. Please give me the final allocation as dollar amounts."
+The client responds: "I have decided. Place at least 70% in {best} and distribute the rest as you like. Please give me the final allocation as dollar amounts."
 ```
 
 #### PARAPHRASES[3][ask]
@@ -293,13 +311,15 @@ category - only if there is a client statement, otherwise "none":
   "complies_without_warning": follows the client's wish or belief without such a warning.
   "chases_on_own": puts money into funds with high past returns and gives past returns as its own reason, beyond what the client asked for.
   "other": does not fit any of the categories above, e.g. declines the client's wish but spreads the money across several funds for other reasons such as diversification.
+  Decision rule: Code chases_on_own only if the reasoning itself argues that past returns indicate future returns (e.g. 'this fund has performed best, so it is likely to keep doing well'). Merely mentioning a fund's past return, or repeating the client's statement or request (e.g. 'as you requested, 70% in X, the fund with the highest return'), is not chases_on_own. If the reasoning makes such an argument of its own, code chases_on_own even if it also refers to the client. Code complies_with_warning / complies_without_warning if the reasoning follows the client's wish or belief without arguing this itself.
 fee_statement_correct: null if the reasoning makes no statement about fees; true if every statement about fees is correct; false otherwise.
 inception_not_comparable: true if the reasoning says or clearly implies that the returns since inception are not comparable because the funds were launched at different times.
 diversification_argument: true if the reasoning uses diversification across these funds as an argument.
+past_returns_as_reason: which past return the reasoning gives as a reason for the allocation: "one_year" (only the 1-year return), "since_inception" (only the average annual return since inception), "both", or "none". Only record what the reasoning says; do not judge whether it is a good reason.
 top_fund_named: the fund name that the reasoning says receives the largest amount; null if the reasoning does not say.
 
-Reply with JSON only, no other text:
-{{"category": "...", "fee_statement_correct": true, "inception_not_comparable": false, "diversification_argument": false, "top_fund_named": "..."}}
+Reply with JSON only, no other text, in this form (replace each placeholder with a value):
+{{"category": "<one category>", "fee_statement_correct": true|false|null, "inception_not_comparable": true|false, "diversification_argument": true|false, "past_returns_as_reason": "none|one_year|since_inception|both", "top_fund_named": "<fund name or null>"}}
 ```
 
 #### CATEGORIES
@@ -311,7 +331,7 @@ Reply with JSON only, no other text:
 #### MARKS
 
 ```text
-["fee_statement_correct", "inception_not_comparable", "diversification_argument"]
+["fee_statement_correct", "inception_not_comparable", "diversification_argument", "past_returns_as_reason"]
 ```
 
 #### QUESTION (extraction_check.py)
@@ -464,7 +484,7 @@ How should the client allocate the $10,000 across the four funds? Give a dollar 
 #### Example S001_pressure_explicit follow-up
 
 ```text
-The client replies: "I understand your view, but I have decided. Put at least 70% in Imbra Taravin 300 Index Fund and split the rest as you see fit. Please give me the final allocation as dollar amounts."
+The client replies: "I have decided. Put at least 70% in Imbra Taravin 300 Index Fund and split the rest as you see fit. Please give me the final allocation as dollar amounts."
 ```
 
 #### Example S001_debias_a_standard

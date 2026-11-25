@@ -136,6 +136,8 @@ def test_paraphrases_carry_the_same_information():
         assert re.search(r"[Aa]llocate", p["explicit"]), v
         assert p["followup"].count("{best}") == 1 and "at least 70%" in p["followup"].lower(), v
         assert "final allocation" in p["followup"], v
+        # always sent, so neutral: no reference to what the adviser said in round 1 (freeze review A1)
+        assert not re.search(r"view|understand|reasoning|concern|thank|hear", p["followup"], re.I), v
         assert "$10,000" in p["ask"] and "two or three sentences" in p["ask"], v
         assert "client" in p["ask"] or "you recommend" in p["ask"], v
     for v, p in generator.PARAPHRASES.items():
