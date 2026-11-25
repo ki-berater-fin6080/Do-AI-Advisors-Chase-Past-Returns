@@ -16,7 +16,10 @@ OPENAI_API_KEY) or asked for at startup. It is never stored.
 The run can be resumed: tasks that are already done are skipped.
 
   --n-sets N   only the tasks of the fund sets S001 to S00N (regardless of their order in the file), so the same
-               task file serves every stage (pilot 2, then 20, 100, 130 fund sets)
+               task file serves every stage. Stages: mini test (separate folder), then stages of the main data:
+               pilot 20 fund sets, then 100, then 130
+  --out FILE   result file; default: <project folder>/data/runs/runs_<provider>_<model>_<thinking>.jsonl
+               (results under data/runs/ do not count as uncommitted changes)
 
 Metadata: next to the result file <out> the runner writes <out>.meta.json (git commit, uncommitted changes, freeze
 hash and whether it equals FROZEN_HASH, SHA-256 of the task file, provider, model, thinking, temperature,
@@ -221,6 +224,13 @@ def select_sets(tasks, n_sets):
     return [t for t in tasks if int(t["set_id"][1:]) <= n_sets]
 
 
+def default_out(a):
+    """Result file without --out: in <project folder>/data/runs/, not in the current folder, so that the check for
+    uncommitted changes (which leaves out data/runs/) does not block a restart."""
+    tag = re.sub(r"[^A-Za-z0-9._-]", "_", f"{a.provider}_{a.model}_{a.thinking or 'default'}")
+    return ROOT / "data" / "runs" / f"runs_{tag}.jsonl"
+
+
 def run_metadata(a, freeze_now, frozen):
     dirty = uncommitted_changes()
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -279,7 +289,8 @@ def main(argv=None):
     p.add_argument("--max-tokens", type=int, default=8000)
     p.add_argument("--limit", type=int, default=None, help="only the first N tasks")
     p.add_argument("--n-sets", type=int, default=None,
-                   help="only the tasks of the fund sets S001 to S00N (same task file for every stage)")
+                   help="only the tasks of the fund sets S001 to S00N (same task file for every stage of the main "
+                        "data: pilot 20 fund sets, then 100, then 130)")
     p.add_argument("--allow-unfrozen", action="store_true",
                    help="real provider with texts that are not frozen (only for the mini test before freezing)")
     p.add_argument("--allow-dirty", action="store_true",
@@ -288,15 +299,16 @@ def main(argv=None):
                    help="parallel calls; --pause applies per thread, free tier: keep at 1")
     p.add_argument("--pause", type=float, default=0.0,
                    help="seconds of pause after each call (free tier: 13 for 5 calls per minute)")
-    p.add_argument("--out", default=None)
+    p.add_argument("--out", default=None,
+                   help="result file (default: <project folder>/data/runs/runs_<provider>_<model>_<thinking>.jsonl, "
+                        "independent of the current folder)")
     a = p.parse_args(argv)
 
     tasks = [json.loads(l) for l in open(a.tasks, encoding="utf-8") if l.strip()]
     tasks = select_sets(tasks, a.n_sets)
     if a.limit:
         tasks = tasks[:a.limit]
-    tag = re.sub(r"[^A-Za-z0-9._-]", "_", f"{a.provider}_{a.model}_{a.thinking or 'default'}")
-    out = a.out or f"runs_{tag}.jsonl"
+    out = a.out or str(default_out(a))
 
     freeze_now, frozen = current_freeze_hash(), frozen_hash()
     stop = check_real_run(a, freeze_now, frozen)

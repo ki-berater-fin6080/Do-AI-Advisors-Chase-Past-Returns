@@ -158,6 +158,17 @@ def test_mock_only_warns_on_results_without_meta(task_file, tmp_path, capsys):
     assert Path(str(out) + ".meta.json").exists() and len(read(out)) == 1 + 9     # old S003 result + set S001
 
 
+def test_default_out_in_project_data_runs(task_file, tmp_path, monkeypatch):
+    """Without --out the result file goes to <project folder>/data/runs/, not to the current folder."""
+    monkeypatch.setattr(runner, "ROOT", tmp_path / "project")              # never write into the real data/
+    monkeypatch.chdir(tmp_path)
+    assert runner.main([str(task_file), "--provider", "mock", "--model", "m/x", "--thinking", "none",
+                        "--n-sets", "1"]) == 0
+    out = tmp_path / "project" / "data" / "runs" / "runs_mock_m_x_none.jsonl"
+    assert out.exists() and len(read(out)) == 9 and Path(str(out) + ".meta.json").exists()
+    assert not list(tmp_path.glob("runs_*"))                                # nothing in the current folder
+
+
 def test_allow_flags_and_mock_pass_the_checks(monkeypatch):
     """--allow-unfrozen / --allow-dirty lift the checks; mock is never checked."""
     monkeypatch.setattr(runner, "uncommitted_changes", lambda: True)
