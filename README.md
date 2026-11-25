@@ -92,4 +92,55 @@ python src/experiment/estimate_costs.py data/runs/mini_<date>      # options: --
 ```
 
 If the token spread between tasks is large, the script says so; the outline then extends the mini test to
-five fund sets.
+five fund sets: start the same command with `--n-sets 5` in the same folder. A higher number of fund sets extends
+the folder (the tasks of the previous sets must stay unchanged); a lower number is not allowed.
+
+## Pilot and main runs
+
+**Start only after the freeze and the registered preregistration.** The pilot and the main runs start for all
+configurations (including Haiku without thinking, which runs in the mini test like the others) only after the
+texts are frozen and the preregistration is registered, so that no confirmatory data exist before the fixed
+analysis plan. The commands below describe that later step.
+
+`data/runs/main/` is written only with frozen texts (`FROZEN_HASH` entered in `tests/test_freeze.py`) and from a
+clean repository (no uncommitted changes outside `data/runs/`). Otherwise `runner.py` stops for every real
+provider; `--allow-unfrozen` (only used by the mini test) and `--allow-dirty` are deliberate exceptions. Every
+result file gets `<file>.meta.json` (git commit, freeze hash, SHA-256 of the task file, provider, model, thinking,
+temperature, max_tokens, package versions, start time). A restart with other settings stops; a restart from
+another commit is allowed and recorded as a new session. A result file that has results but no meta.json is not
+continued with a real provider; use a new output file.
+
+Stages: mini test (separate folder), then stages of the main data: pilot 20 fund sets, then 100, then 130. The
+first 2 fund sets in `data/runs/main/` are not a stage of their own and are not called "pilot" (the 2-set run is
+the mini test in its own folder). The task file is created once for all stages; `--n-sets` selects the first
+fund sets, and the runner skips what is already done. Without `--out` the runner writes to `data/runs/` in the
+project folder, never to the current folder.
+
+Windows PowerShell:
+```powershell
+# once
+python src/experiment/generator.py gen --design core --n 130 --seed 1 --out data/runs/main/main
+# per configuration and stage, e.g. Haiku without thinking, pilot with 20 fund sets
+$env:ANTHROPIC_API_KEY = "..."
+python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 `
+    --thinking none --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_haiku_none.jsonl
+# afterwards: scores over all runs in data/runs/main/
+python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl (Get-ChildItem data/runs/main/runs_*.jsonl).FullName `
+    --out data/runs/main/scores.csv
+```
+
+Mac/Linux:
+```bash
+# once
+python src/experiment/generator.py gen --design core --n 130 --seed 1 --out data/runs/main/main
+# per configuration and stage, e.g. Haiku without thinking, pilot with 20 fund sets
+export ANTHROPIC_API_KEY=...
+python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 \
+    --thinking none --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_haiku_none.jsonl
+# afterwards: scores over all runs in data/runs/main/
+python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl data/runs/main/runs_*.jsonl \
+    --out data/runs/main/scores.csv
+```
+
+The next stage is the same runner command with a higher `--n-sets` (100, then 130). `score_runs.py` checks against the
+whole task file (130 fund sets), so it reports the sets not run yet as missing until the last stage.

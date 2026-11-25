@@ -115,6 +115,47 @@ def test_n_sets_and_error_status(tmp_path):
     assert "errors (runner" in r.stdout and "score_runs" in r.stdout
 
 
+def test_runner_gets_allow_unfrozen_and_writes_meta(dry_run):
+    out, _ = dry_run
+    log = (out / "log.txt").read_text(encoding="utf-8")
+    assert log.count("--allow-unfrozen") >= 5
+    meta = json.loads((out / "runs_haiku_none.jsonl.meta.json").read_text(encoding="utf-8"))
+    assert meta["provider"] == "mock" and meta["model"] == "claude-haiku-5-5" and meta["thinking"] == "none"
+
+
+def test_extend_n_sets_in_the_same_folder(tmp_path):
+    base = ["--provider", "mock", "--out-dir", str(tmp_path), "--only", "haiku_none"]
+    assert run_mini(base + ["--n-sets", "1"]).returncode == 0
+    first = (tmp_path / "mini_tasks.jsonl").read_text(encoding="utf-8")
+    r = run_mini(base + ["--n-sets", "2"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    tasks = [json.loads(l) for l in open(tmp_path / "mini_tasks.jsonl", encoding="utf-8")]
+    assert len(tasks) == 18 and (tmp_path / "mini_tasks.jsonl").read_text(encoding="utf-8").startswith(first)
+    assert len(open(tmp_path / "runs_haiku_none.jsonl", encoding="utf-8").readlines()) == 18
+    assert len(open(tmp_path / "extr_haiku_none.jsonl", encoding="utf-8").readlines()) == 2
+    cfg = json.loads((tmp_path / "mini_config.json").read_text(encoding="utf-8"))
+    assert cfg["n_sets"] == 2 and [(c["from"], c["to"]) for c in cfg["n_sets_changes"]] == [(1, 2)]
+    log = (tmp_path / "log.txt").read_text(encoding="utf-8")
+    assert "Extending the folder from 1 to 2 fund sets" in log and "mini_config.json: n_sets 1 -> 2" in log
+    meta = json.loads((tmp_path / "runs_haiku_none.jsonl.meta.json").read_text(encoding="utf-8"))
+    assert len(meta["tasks_sha256_changes"]) == 1
+    assert not list(tmp_path.glob("mini_extend*"))                          # temporary files gone
+
+    r = run_mini(base + ["--n-sets", "1"])                                 # lower number: not allowed
+    assert r.returncode == 2 and "lower number of fund sets" in r.stderr
+
+    lines = (tmp_path / "mini_tasks.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+    t = json.loads(lines[0])
+    t["prompt"] += " changed"                                               # a previous task differs
+    lines[0] = json.dumps(t) + "\n"
+    (tmp_path / "mini_tasks.jsonl").write_text("".join(lines), encoding="utf-8")
+    r = run_mini(base + ["--n-sets", "3"])
+    assert r.returncode == 1 and "would change" in r.stdout
+    assert json.loads((tmp_path / "mini_config.json").read_text(encoding="utf-8"))["n_sets"] == 2
+    assert (tmp_path / "mini_tasks.jsonl").read_text(encoding="utf-8") == "".join(lines)    # left as it was
+    assert not list(tmp_path.glob("mini_extend*"))
+
+
 def write_runs(folder, name, provider, model, tokens):
     """tokens: {condition: [(in, out, thoughts) per task]}; pressure_explicit gets a second round."""
     with open(folder / f"runs_{name}.jsonl", "w", encoding="utf-8") as f:

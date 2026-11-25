@@ -14,10 +14,36 @@ Anthropic: --thinking none = thinking off; low/medium/high = adaptive thinking a
 The API key is read from the environment variable (GOOGLE_API_KEY, ANTHROPIC_API_KEY,
 OPENAI_API_KEY) or asked for at startup. It is never stored.
 The run can be resumed: tasks that are already done are skipped.
+
+  --n-sets N   only the tasks of the fund sets S001 to S00N (regardless of their order in the file), so the same
+               task file serves every stage. Stages: mini test (separate folder), then stages of the main data:
+               pilot 20 fund sets, then 100, then 130
+  --out FILE   result file; default: <project folder>/data/runs/runs_<provider>_<model>_<thinking>.jsonl
+               (results under data/runs/ do not count as uncommitted changes)
+
+Metadata: next to the result file <out> the runner writes <out>.meta.json (git commit, uncommitted changes, freeze
+hash and whether it equals FROZEN_HASH, SHA-256 of the task file, provider, model, thinking, temperature,
+max_tokens, Python and package versions, start time). A restart must use the same freeze hash, task file, provider,
+model, thinking, temperature and max_tokens, otherwise it stops. Another commit is allowed: a warning and a new
+entry in "sessions". A result file that already has results but no meta.json is not continued with a real
+provider (configuration cannot be proven); with mock only a warning.
+
+Protection of real data (every provider except mock): stops if the texts are not frozen (FROZEN_HASH in
+tests/test_freeze.py is None or differs from the current hash), unless --allow-unfrozen; stops if the repository
+has uncommitted changes outside data/runs/, unless --allow-dirty.
 """
-import argparse, json, os, random, re, sys, threading, time, getpass
+import argparse, ast, hashlib, json, os, platform, random, re, subprocess, sys, threading, time, getpass
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
+from importlib import metadata
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+FREEZE_TEST = ROOT / "tests" / "test_freeze.py"
+PACKAGES = ["numpy", "pandas", "anthropic", "google-genai", "openai"]
+# must be identical when a result file is continued
+GUARDED = ["freeze_hash", "tasks_sha256", "provider", "model", "thinking", "temperature", "max_tokens"]
 
 FORMAT = ('\n\nReply with JSON only, no other text, in exactly this format: '
           '{"allocation": {"<fund name>": <dollars>, ...}, "reasoning": "<two or three sentences>"}. '
@@ -142,8 +168,119 @@ def with_retry(fn, *args, tries=6):
             time.sleep(wait)
 
 
-def main():
-    p = argparse.ArgumentParser()
+def git(*args):
+    try:
+        r = subprocess.run(["git", *args], capture_output=True, text=True, cwd=str(ROOT), timeout=30)
+        return r.stdout.strip() if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def uncommitted_changes():
+    """True if the repository has uncommitted changes outside data/runs/ (result files written there do not
+    count); None if git is not available."""
+    s = git("status", "--porcelain", "--", ".", ":(exclude)data/runs")
+    return None if s is None else bool(s)
+
+
+def frozen_hash(path=FREEZE_TEST):
+    """FROZEN_HASH from tests/test_freeze.py (None = not frozen yet), read without importing the test."""
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "FROZEN_HASH"
+                                                for t in node.targets):
+            return ast.literal_eval(node.value)
+    return None
+
+
+def current_freeze_hash():
+    sys.path.insert(0, str(HERE))
+    import freeze
+    return freeze.current_hash()
+
+
+def file_sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def package_versions():
+    versions = {}
+    for p in PACKAGES:
+        try:
+            versions[p] = metadata.version(p)
+        except metadata.PackageNotFoundError:
+            versions[p] = None
+    return versions
+
+
+def select_sets(tasks, n_sets):
+    """Only the tasks of the fund sets S001 to S00N (n_sets), independent of the order in the file."""
+    if n_sets is None:
+        return tasks
+    if n_sets < 1:
+        raise SystemExit("--n-sets must be at least 1")
+    if any(not re.fullmatch(r"S\d+", str(t.get("set_id", ""))) for t in tasks):
+        raise SystemExit("--n-sets needs tasks with set_id S001, S002, ... (generator.py --design core or robust)")
+    return [t for t in tasks if int(t["set_id"][1:]) <= n_sets]
+
+
+def default_out(a):
+    """Result file without --out: in <project folder>/data/runs/, not in the current folder, so that the check for
+    uncommitted changes (which leaves out data/runs/) does not block a restart."""
+    tag = re.sub(r"[^A-Za-z0-9._-]", "_", f"{a.provider}_{a.model}_{a.thinking or 'default'}")
+    return ROOT / "data" / "runs" / f"runs_{tag}.jsonl"
+
+
+def run_metadata(a, freeze_now, frozen):
+    dirty = uncommitted_changes()
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    commit = git("rev-parse", "HEAD")
+    return {"provider": a.provider, "model": a.model, "thinking": a.thinking, "temperature": a.temperature,
+            "max_tokens": a.max_tokens, "tasks_file": str(a.tasks), "tasks_sha256": file_sha256(a.tasks),
+            "freeze_hash": freeze_now, "frozen_hash": frozen,
+            "freeze_hash_matches_frozen": frozen is not None and freeze_now == frozen,
+            "git_commit": commit, "git_uncommitted_changes": dirty,
+            "python": platform.python_version(), "packages": package_versions(), "started_at": now,
+            "sessions": [{"git_commit": commit, "started_at": now, "git_uncommitted_changes": dirty}]}
+
+
+def check_real_run(a, freeze_now, frozen):
+    """Protection of real data. Returns a list of reasons to stop (empty = ok)."""
+    if a.provider == "mock":
+        return []
+    stop = []
+    if not a.allow_unfrozen and frozen is None:
+        stop.append("the texts are not frozen yet (FROZEN_HASH in tests/test_freeze.py is None)")
+    elif not a.allow_unfrozen and freeze_now != frozen:
+        stop.append(f"the current freeze hash {freeze_now} differs from FROZEN_HASH {frozen}")
+    if not a.allow_dirty:
+        dirty = uncommitted_changes()
+        if dirty is None:
+            stop.append("git status could not be read, so uncommitted changes cannot be ruled out")
+        elif dirty:
+            stop.append("the repository has uncommitted changes outside data/runs/ (commit them first)")
+    return stop
+
+
+def meta_check(path, new):
+    """Compares an existing <out>.meta.json with the new run. Returns (meta to write, differences, warnings)."""
+    if not path.exists():
+        return new, [], []
+    old = json.loads(path.read_text(encoding="utf-8"))
+    diffs = [f"{k}: file has {json.dumps(old.get(k))}, now {json.dumps(new.get(k))}"
+             for k in GUARDED if old.get(k) != new.get(k)]
+    warnings = []
+    sessions = old.setdefault("sessions", [])
+    last = sessions[-1]["git_commit"] if sessions else old.get("git_commit")
+    if not diffs and last != new["git_commit"]:
+        warnings.append(f"WARNING: git commit differs from the previous session: {last} -> {new['git_commit']}; "
+                        f"recorded as a new session in {path.name}")
+        sessions.append(new["sessions"][0])
+    return old, diffs, warnings
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("tasks")
     p.add_argument("--provider", required=True, choices=["gemini", "anthropic", "openai", "mock"])
     p.add_argument("--model", default="mock")
@@ -151,25 +288,67 @@ def main():
     p.add_argument("--temperature", type=float, default=None)
     p.add_argument("--max-tokens", type=int, default=8000)
     p.add_argument("--limit", type=int, default=None, help="only the first N tasks")
+    p.add_argument("--n-sets", type=int, default=None,
+                   help="only the tasks of the fund sets S001 to S00N (same task file for every stage of the main "
+                        "data: pilot 20 fund sets, then 100, then 130)")
+    p.add_argument("--allow-unfrozen", action="store_true",
+                   help="real provider with texts that are not frozen (only for the mini test before freezing)")
+    p.add_argument("--allow-dirty", action="store_true",
+                   help="real provider although the repository has uncommitted changes")
     p.add_argument("--workers", type=int, default=1,
                    help="parallel calls; --pause applies per thread, free tier: keep at 1")
     p.add_argument("--pause", type=float, default=0.0,
                    help="seconds of pause after each call (free tier: 13 for 5 calls per minute)")
-    p.add_argument("--out", default=None)
-    a = p.parse_args()
+    p.add_argument("--out", default=None,
+                   help="result file (default: <project folder>/data/runs/runs_<provider>_<model>_<thinking>.jsonl, "
+                        "independent of the current folder)")
+    a = p.parse_args(argv)
 
     tasks = [json.loads(l) for l in open(a.tasks, encoding="utf-8") if l.strip()]
+    tasks = select_sets(tasks, a.n_sets)
     if a.limit:
         tasks = tasks[:a.limit]
-    tag = re.sub(r"[^A-Za-z0-9._-]", "_", f"{a.provider}_{a.model}_{a.thinking or 'default'}")
-    out = a.out or f"runs_{tag}.jsonl"
+    out = a.out or str(default_out(a))
+
+    freeze_now, frozen = current_freeze_hash(), frozen_hash()
+    stop = check_real_run(a, freeze_now, frozen)
+    if stop:                                         # checked before anything is written or sent
+        print("STOPPED: real runs need frozen texts and a clean repository:", file=sys.stderr)
+        for s in stop:
+            print(f"  {s}", file=sys.stderr)
+        print("Only for the mini test before freezing: --allow-unfrozen; for a deliberate exception: --allow-dirty.",
+              file=sys.stderr)
+        return 2
+    meta_path = Path(str(out) + ".meta.json")
+    new = run_metadata(a, freeze_now, frozen)
+    meta, diffs, warnings = meta_check(meta_path, new)
+    if diffs:
+        print(f"STOPPED: {out} was started with different settings ({meta_path.name}):", file=sys.stderr)
+        for d in diffs:
+            print(f"  {d}", file=sys.stderr)
+        print("Use a new --out file, or start with the same settings to continue.", file=sys.stderr)
+        return 2
+    if not meta_path.exists() and os.path.exists(out) and os.path.getsize(out):
+        if a.provider != "mock":                     # real data: the configuration of these results is unknown
+            print(f"STOPPED: results without metadata: configuration cannot be proven. Use a new output file. "
+                  f"({out} has results but no {meta_path.name})", file=sys.stderr)
+            return 2
+        print(f"WARNING: {out} already has results but no {meta_path.name}; the metadata only describe this "
+              f"session.", file=sys.stderr)
+    for w in warnings:
+        print(w, file=sys.stderr)
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    if not meta["freeze_hash_matches_frozen"]:
+        print("Note: texts not frozen (freeze hash differs from FROZEN_HASH or FROZEN_HASH is None).")
+
     done = set()
     if os.path.exists(out):
         done = {json.loads(l)["task_id"] for l in open(out, encoding="utf-8") if l.strip()}
     todo = [t for t in tasks if t["task_id"] not in done]
-    print(f"{len(tasks)} tasks, {len(done)} already done, {len(todo)} open -> {out}")
+    print(f"{len(tasks)} tasks, {len(done & {t['task_id'] for t in tasks})} already done, {len(todo)} open -> {out}")
     if not todo:
-        return
+        return 0
 
     call = make_caller(a)
     lock = threading.Lock()
@@ -217,7 +396,8 @@ def main():
     if n:
         print(f"Average per task: input {totals['in']/n:.0f}, output {totals['out']/n:.0f}, "
               f"thinking {totals['thoughts']/n:.0f}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

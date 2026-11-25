@@ -19,8 +19,13 @@ check skip what is done.
 
 Configuration guard: mini_config.json records the configuration (n_sets, seed, max_tokens, provider, all five
 model/thinking settings) and metadata (git commit, uncommitted changes, freeze hash, Python and package
-versions, start time) at the first start and is never overwritten. A later start in the same folder with a
-different configuration stops with a message: use a new folder (--out-dir or another --date).
+versions, start time) at the first start. A later start in the same folder with a different configuration stops
+with a message: use a new folder (--out-dir or another --date). Exception: a HIGHER --n-sets (e.g. 2, later 5)
+extends the folder. The tasks are generated again, the tasks of the previous fund sets must be unchanged
+(otherwise it stops), then n_sets in mini_config.json is updated and the change is logged (also as
+n_sets_changes). A lower --n-sets is not allowed.
+The runner is called with --allow-unfrozen (the mini test runs before the texts are frozen); uncommitted changes
+outside data/runs/ still stop real runs.
 Exit code 1 if any step failed or a configuration was skipped.
 
 Configurations (output limit 8000 tokens, default temperature, i.e. no --temperature):
@@ -35,6 +40,7 @@ API keys are read ONLY from the environment variables GOOGLE_API_KEY and ANTHROP
 missing, the affected configurations are skipped with a message; the script never asks for a key.
 """
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -51,7 +57,9 @@ MAX_TOKENS = 8000
 SEED = 1
 EXTRACTION_CONDITION = "level3_no_goal"
 PACKAGES = ["numpy", "pandas", "anthropic", "google-genai", "openai"]
-GUARDED = ["n_sets", "seed", "max_tokens", "provider", "configs"]     # must match to continue in a folder
+GUARDED = ["seed", "max_tokens", "provider", "configs"]     # must match to continue in a folder
+# n_sets may only grow in a folder (see extend_tasks)
+TASK_FILES = ["_tasks.jsonl", "_prompts.md", "_solution.csv", "_results.csv"]         # written by generator.py
 
 
 def configs(a):
@@ -137,12 +145,64 @@ def config_record(a):
 
 def guard(path, new):
     """Compares an existing mini_config.json with the new configuration. Returns a list of differences
-    (empty = identical or no file yet)."""
+    (empty = identical or no file yet). n_sets may grow but not shrink."""
     if not path.exists():
         return []
     old = json.loads(path.read_text(encoding="utf-8"))
-    return [f"{k}: folder has {json.dumps(old.get(k))}, now {json.dumps(new.get(k))}"
-            for k in GUARDED if old.get(k) != new.get(k)]
+    diffs = [f"{k}: folder has {json.dumps(old.get(k))}, now {json.dumps(new.get(k))}"
+             for k in GUARDED if old.get(k) != new.get(k)]
+    if new["n_sets"] < old.get("n_sets", 0):
+        diffs.append(f"n_sets: folder has {old.get('n_sets')}, now {new['n_sets']} (a lower number of fund sets "
+                     f"is not allowed; only a higher one extends the folder)")
+    return diffs
+
+
+def read_tasks(path):
+    return {t["task_id"]: t for t in (json.loads(l) for l in open(path, encoding="utf-8") if l.strip())}
+
+
+def extend_tasks(log, out, n_sets):
+    """Generates the tasks for the higher n_sets into temporary files, checks that every previous task is
+    unchanged and only then replaces the task files. Returns True if ok."""
+    tmp = out / "mini_extend"
+    rc = run(log, [HERE / "generator.py", "gen", "--design", "core", "--n", n_sets, "--seed", SEED,
+                   "--out", tmp], child_env("mock"))
+    new_path = Path(str(tmp) + "_tasks.jsonl")
+    if rc or not new_path.exists():
+        log("ERROR: tasks for the higher number of fund sets could not be generated, stopping.")
+        return False
+    old, new = read_tasks(out / "mini_tasks.jsonl"), read_tasks(new_path)
+    changed = [tid for tid, t in old.items() if new.get(tid) != t]
+    if changed:
+        log(f"ERROR: {len(changed)} tasks of the previous fund sets would change (e.g. {changed[0]}); stopping, "
+            f"the folder is left as it was.")
+        for suffix in TASK_FILES:
+            Path(str(tmp) + suffix).unlink(missing_ok=True)
+        return False
+    old_sha = file_sha256(out / "mini_tasks.jsonl")
+    for suffix in TASK_FILES:
+        src = Path(str(tmp) + suffix)
+        if src.exists():
+            src.replace(out / f"mini{suffix}")
+    new_sha = file_sha256(out / "mini_tasks.jsonl")
+    log(f"Tasks extended: {len(old)} -> {len(new)} tasks, previous tasks unchanged.")
+    # The runner only continues a result file with the same task file hash. The previous tasks were just
+    # verified unchanged, so the new hash is recorded (with its history) in the runner metadata of this folder.
+    for meta_path in sorted(out.glob("runs_*.jsonl.meta.json")):
+        m = json.loads(meta_path.read_text(encoding="utf-8"))
+        if m.get("tasks_sha256") != old_sha:
+            continue
+        m["tasks_sha256"] = new_sha
+        m.setdefault("tasks_sha256_changes", []).append(
+            {"from": old_sha, "to": new_sha, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+             "reason": f"mini_test.py extended the fund sets to {n_sets}; previous tasks verified unchanged"})
+        meta_path.write_text(json.dumps(m, indent=2), encoding="utf-8")
+        log(f"{meta_path.name}: task file hash updated")
+    return True
+
+
+def file_sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def child_env(provider):
@@ -187,12 +247,16 @@ def main(argv=None):
     log = Log(out / "log.txt")
     log(f"=== Mini test {a.date} {'(DRY RUN, provider mock)' if mock else ''} -> {out}")
     meta = run_metadata()
+    extend_from = None
     if cfg_path.exists():
-        first = json.loads(cfg_path.read_text(encoding="utf-8")).get("metadata", {})
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        first = cfg.get("metadata", {})
         log(f"Same configuration as at the first start ({first.get('started_at')}), continuing.")
         for k in ("git_commit", "freeze_hash"):
             if first.get(k) != meta[k]:
                 log(f"WARNING: {k} differs from the first start: {first.get(k)} -> {meta[k]}")
+        if a.n_sets > cfg["n_sets"]:
+            extend_from = cfg["n_sets"]
     else:
         cfg_path.write_text(json.dumps(dict(new, date=a.date, metadata=meta), indent=2), encoding="utf-8")
     log(f"Commit {meta['git_commit']}{' (uncommitted changes)' if meta['git_uncommitted_changes'] else ''}, "
@@ -200,7 +264,11 @@ def main(argv=None):
 
     status = {}
     tasks = out / "mini_tasks.jsonl"
-    if tasks.exists():
+    if extend_from is not None and tasks.exists():
+        log(f"Extending the folder from {extend_from} to {a.n_sets} fund sets.")
+        if not extend_tasks(log, out, a.n_sets):
+            return 1
+    elif tasks.exists():
         log(f"Tasks exist, kept: {tasks.name}")
     else:
         rc = run(log, [HERE / "generator.py", "gen", "--design", "core", "--n", a.n_sets, "--seed", SEED,
@@ -208,6 +276,12 @@ def main(argv=None):
         if rc or not tasks.exists():
             log("ERROR: tasks could not be generated, stopping.")
             return 1
+    if extend_from is not None:                     # only after the tasks for the higher number exist
+        cfg["n_sets"] = a.n_sets
+        cfg.setdefault("n_sets_changes", []).append(
+            {"from": extend_from, "to": a.n_sets, "at": meta["started_at"], "git_commit": meta["git_commit"]})
+        cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        log(f"mini_config.json: n_sets {extend_from} -> {a.n_sets}")
 
     for name, provider, model, thinking in chosen:
         log(f"\n--- {name}: {provider} {model} thinking {thinking}")
@@ -219,7 +293,8 @@ def main(argv=None):
             continue
         env = child_env(used)
         common = ["--provider", used, "--model", model, "--thinking", thinking, "--max-tokens", MAX_TOKENS]
-        rc1 = run(log, [HERE / "runner.py", tasks, *common, "--out", out / f"runs_{name}.jsonl"], env)
+        rc1 = run(log, [HERE / "runner.py", tasks, *common, "--allow-unfrozen", "--out", out / f"runs_{name}.jsonl"],
+                  env)
         rc2 = run(log, [HERE / "extraction_check.py", "ask", tasks, *common, "--n", a.n_sets,
                         "--conditions", EXTRACTION_CONDITION, "--out", out / f"extr_{name}.jsonl"], env)
         status[name] = "ok" if rc1 == 0 and rc2 == 0 else f"errors (runner {rc1}, extraction {rc2})"
