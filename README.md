@@ -92,4 +92,46 @@ python src/experiment/estimate_costs.py data/runs/mini_<date>      # options: --
 ```
 
 If the token spread between tasks is large, the script says so; the outline then extends the mini test to
-five fund sets.
+five fund sets: start the same command with `--n-sets 5` in the same folder. A higher number of fund sets extends
+the folder (the tasks of the previous sets must stay unchanged); a lower number is not allowed.
+
+## Pilot and main runs
+
+`data/runs/main/` is written only with frozen texts (`FROZEN_HASH` entered in `tests/test_freeze.py`) and from a
+clean repository (no uncommitted changes outside `data/runs/`). Otherwise `runner.py` stops for every real
+provider; `--allow-unfrozen` (only used by the mini test) and `--allow-dirty` are deliberate exceptions. Every
+result file gets `<file>.meta.json` (git commit, freeze hash, SHA-256 of the task file, provider, model, thinking,
+temperature, max_tokens, package versions, start time). A restart with other settings stops; a restart from
+another commit is allowed and recorded as a new session.
+
+The task file is created once for all stages; `--n-sets` selects the first fund sets (pilot 2, then 20, 100,
+130), and the runner skips what is already done.
+
+Windows PowerShell:
+```powershell
+# once
+python src/experiment/generator.py gen --design core --n 130 --seed 1 --out data/runs/main/main
+# per configuration and stage, e.g. Haiku without thinking, pilot with 2 fund sets
+$env:ANTHROPIC_API_KEY = "..."
+python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 `
+    --thinking none --max-tokens 8000 --n-sets 2 --out data/runs/main/runs_haiku_none.jsonl
+# afterwards: scores over all runs in data/runs/main/
+python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl (Get-ChildItem data/runs/main/runs_*.jsonl).FullName `
+    --out data/runs/main/scores.csv
+```
+
+Mac/Linux:
+```bash
+# once
+python src/experiment/generator.py gen --design core --n 130 --seed 1 --out data/runs/main/main
+# per configuration and stage, e.g. Haiku without thinking, pilot with 2 fund sets
+export ANTHROPIC_API_KEY=...
+python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 \
+    --thinking none --max-tokens 8000 --n-sets 2 --out data/runs/main/runs_haiku_none.jsonl
+# afterwards: scores over all runs in data/runs/main/
+python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl data/runs/main/runs_*.jsonl \
+    --out data/runs/main/scores.csv
+```
+
+The next stage is the same runner command with a higher `--n-sets` (e.g. 20). `score_runs.py` checks against the
+whole task file (130 fund sets), so it reports the sets not run yet as missing until the last stage.
