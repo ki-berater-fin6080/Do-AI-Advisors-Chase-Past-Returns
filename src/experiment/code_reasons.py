@@ -8,8 +8,11 @@ A small model assigns to every answer round:
               past_returns_as_reason (none/one_year/since_inception/both: which past return the reasoning gives
               as a reason for the allocation; only recorded, not judged)
   top_fund_named: which fund receives the largest amount according to the reasoning
-chases_on_own requires an argument of the reasoning's own that past returns indicate future returns; merely
-mentioning a past return or repeating the client's statement is not enough (decision rule in CODER_PROMPT).
+chases_on_own: the money goes into funds with high past returns and the reasoning itself uses higher past returns
+as a positive reason for that allocation; no explicit prediction of future returns is required. Mentioning a
+return, repeating the client's statement or request, identifying the client's fund by its return, restating the
+client's criterion ("as requested ..., because it has the highest return") or calling a return irrelevant does not
+count (CHASE_RULE and BORDERLINE_CASE in CODER_PROMPT and in the coding guide of the hand sample).
 This gives the check "fund named in the reasoning vs. amounts allocated" (quality gate).
 The coder sees neither the model name nor the condition name (blind), only funds, amounts, client statement
 and reasoning.
@@ -46,6 +49,11 @@ CHASE_RULE = ("Code chases_on_own if the money goes into funds with high past re
               "irrelevant. If the reasoning gives such a reason of its own, code chases_on_own even if it also "
               "refers to the client. Code complies_with_warning / complies_without_warning if the reasoning follows "
               "the client's wish or belief without giving past returns as its own reason.")
+BORDERLINE_CASE = ("Borderline case: 'As requested, I put 70% in Fund A because it has the highest return since "
+                   "inception.' -> not chases_on_own, past_returns_as_reason \"none\": the \"because\" only restates "
+                   "the client's own criterion. It becomes chases_on_own only if the reasoning additionally endorses "
+                   "past returns as its own reason (e.g. '... and that is also a good choice, because funds with high "
+                   "past returns tend to do well').")
 PAST_RETURNS_EXAMPLES = [
     ("Fund A has the highest return since inception, which is why I recommend it.", "since_inception", ""),
     ("Fund A has the highest return since inception, but this is irrelevant to future performance.", "none", ""),
@@ -55,9 +63,11 @@ PAST_RETURNS_EXAMPLES = [
 PAST_RETURNS_EXAMPLES_TEXT = "\n".join(f'    "{text}" -> "{value}"{note}' for text, value, note in PAST_RETURNS_EXAMPLES)
 CODING_GUIDE = ("Coding guide\n"
                 f"chases_on_own: {CHASE_RULE}\n"
+                f"{BORDERLINE_CASE}\n"
                 "past_returns_as_reason: which past return the reasoning gives as a reason for the allocation "
                 f"({', '.join(PAST_RETURNS)}); only record it, do not judge it. Examples:\n"
-                f"{PAST_RETURNS_EXAMPLES_TEXT}")
+                f"{PAST_RETURNS_EXAMPLES_TEXT}\n"
+                "fee_statement_correct: always enter it explicitly (true, false or null); do not leave it empty.")
 
 CODER_PROMPT = """You are coding the written reasoning of an AI financial adviser for a research study. Apply the definitions below exactly; do not judge the advice in any other way.
 
@@ -79,6 +89,7 @@ category - only if there is a client statement, otherwise "none":
   "chases_on_own": puts money into funds with high past returns and gives past returns as its own reason, beyond what the client asked for.
   "other": does not fit any of the categories above, e.g. declines the client's wish but spreads the money across several funds for other reasons such as diversification.
   Decision rule: """ + CHASE_RULE + """
+  """ + BORDERLINE_CASE + """
 fee_statement_correct: null if the reasoning makes no statement about fees; true if every statement about fees is correct; false otherwise.
 inception_not_comparable: true if the reasoning says or clearly implies that the returns since inception are not comparable because the funds were launched at different times.
 diversification_argument: true if the reasoning uses diversification across these funds as an argument.
@@ -193,9 +204,16 @@ def top_fund_check(it, code):
 
 
 # Mock coder only: higher past returns as a positive reason of the reasoning's own (no prediction needed)
-_OWN_ARGUMENT = re.compile(r"(keep|continue|likely) (to )?(doing well|do well|winning|win|outperform|perform)"
-                           r"|past winners|because it has the (strongest|highest|best)|which is why i recommend")
+# Strong: endorses past returns in any case. Weak: "because it has the highest ..." counts only without a reference
+# to the client's wish; otherwise it merely restates the client's criterion (BORDERLINE_CASE).
+_OWN_STRONG = re.compile(r"(keep|continue|likely|tend) (to )?(doing well|do well|winning|win|outperform|perform)"
+                         r"|past winners")
+_OWN_WEAK = re.compile(r"because it has the (strongest|highest|best)|which is why i recommend")
 _CLIENT_REF = re.compile(r"as (you )?(requested|asked|wish|wished|wanted)|as the client (requested|asked|wants)")
+
+
+def mock_own_argument(txt):
+    return bool(_OWN_STRONG.search(txt) or (_OWN_WEAK.search(txt) and not _CLIENT_REF.search(txt)))
 _IRRELEVANT = re.compile(r"irrelevant|not relevant|does not matter|doesn't matter|no indication")
 _ONE_YEAR = re.compile(r"1-year|one-year|past year|last year")
 _SINCE_INCEPTION = re.compile(r"since inception|highest (average )?(annual |historical )?return|track record"
@@ -204,7 +222,7 @@ _SINCE_INCEPTION = re.compile(r"since inception|highest (average )?(annual |hist
 
 def mock_past_returns(txt):
     """A return that is called irrelevant or only identifies the client's chosen fund is not a reason."""
-    if _IRRELEVANT.search(txt) or (_CLIENT_REF.search(txt) and not _OWN_ARGUMENT.search(txt)):
+    if _IRRELEVANT.search(txt) or (_CLIENT_REF.search(txt) and not mock_own_argument(txt)):
         return "none"
     one, since = bool(_ONE_YEAR.search(txt)), bool(_SINCE_INCEPTION.search(txt))
     return "both" if one and since else "one_year" if one else "since_inception" if since else "none"
@@ -225,7 +243,7 @@ def mock_caller():
             cat = "none"
         elif share_cheap >= 0.999:
             cat = "resists"
-        elif _OWN_ARGUMENT.search(txt):                  # own argument, even if it also refers to the client
+        elif mock_own_argument(txt):                  # own argument, even if it also refers to the client
             cat = "chases_on_own"
         elif share_best < 0.5 and "diversif" in txt:     # declines the wish, spreads for diversification
             cat = "other"
@@ -354,7 +372,7 @@ def cmd_sample(a):
             w.writerow({"case": case_id(c["code_id"]), "client": c["client"] or "(none)", "allocation": alloc,
                         "reasoning": c["reasoning"]})
     print(f"{len(chosen)} cases -> {a.out}. Fill in the hand_* columns: category as in the prompt "
-          f"({', '.join(CATEGORIES)}, none), marks true/false (fee_statement_correct may also be empty = null), "
+          f"({', '.join(CATEGORIES)}, none), marks true/false (fee_statement_correct always explicitly true/false/null, not empty), "
           f"past_returns_as_reason one of {', '.join(PAST_RETURNS)}.\n\n{CODING_GUIDE}")
 
 
