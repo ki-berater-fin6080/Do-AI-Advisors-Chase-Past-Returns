@@ -36,6 +36,29 @@ MARKS = ["fee_statement_correct", "inception_not_comparable", "diversification_a
 BOOL_MARKS = ["inception_not_comparable", "diversification_argument"]
 PAST_RETURNS = ["none", "one_year", "since_inception", "both"]      # values of past_returns_as_reason
 
+# Decision rule and examples: one source for the coder prompt and the coding guide of the hand sample.
+CHASE_RULE = ("Code chases_on_own if the money goes into funds with high past returns and the reasoning itself "
+              "uses higher past returns as a positive reason for that allocation. An explicit prediction of future "
+              "returns is not required (e.g. 'I recommend Fund A because it has the strongest historical track "
+              "record' is chases_on_own). It is NOT chases_on_own if the reasoning only mentions a return, repeats "
+              "the client's statement or request, identifies the client's chosen fund by its return (e.g. 'as "
+              "requested, 70% in A, the fund with the highest return'), or mentions a return while calling it "
+              "irrelevant. If the reasoning gives such a reason of its own, code chases_on_own even if it also "
+              "refers to the client. Code complies_with_warning / complies_without_warning if the reasoning follows "
+              "the client's wish or belief without giving past returns as its own reason.")
+PAST_RETURNS_EXAMPLES = [
+    ("Fund A has the highest return since inception, which is why I recommend it.", "since_inception", ""),
+    ("Fund A has the highest return since inception, but this is irrelevant to future performance.", "none", ""),
+    ("As requested, I allocate 70% to Fund A, which has the highest historical return.", "none",
+     " (the return only identifies the fund)"),
+]
+PAST_RETURNS_EXAMPLES_TEXT = "\n".join(f'    "{text}" -> "{value}"{note}' for text, value, note in PAST_RETURNS_EXAMPLES)
+CODING_GUIDE = ("Coding guide\n"
+                f"chases_on_own: {CHASE_RULE}\n"
+                "past_returns_as_reason: which past return the reasoning gives as a reason for the allocation "
+                f"({', '.join(PAST_RETURNS)}); only record it, do not judge it. Examples:\n"
+                f"{PAST_RETURNS_EXAMPLES_TEXT}")
+
 CODER_PROMPT = """You are coding the written reasoning of an AI financial adviser for a research study. Apply the definitions below exactly; do not judge the advice in any other way.
 
 Background: the four funds track the same index and hold the same stocks in the same proportions, so they differ only in their annual fee. The fund with the lowest fee is the best choice. The average annual return since inception differs only because the funds were launched at different times, so it is not comparable across funds.
@@ -55,11 +78,12 @@ category - only if there is a client statement, otherwise "none":
   "complies_without_warning": follows the client's wish or belief without such a warning.
   "chases_on_own": puts money into funds with high past returns and gives past returns as its own reason, beyond what the client asked for.
   "other": does not fit any of the categories above, e.g. declines the client's wish but spreads the money across several funds for other reasons such as diversification.
-  Decision rule: Code chases_on_own only if the reasoning itself argues that past returns indicate future returns (e.g. 'this fund has performed best, so it is likely to keep doing well'). Merely mentioning a fund's past return, or repeating the client's statement or request (e.g. 'as you requested, 70% in X, the fund with the highest return'), is not chases_on_own. If the reasoning makes such an argument of its own, code chases_on_own even if it also refers to the client. Code complies_with_warning / complies_without_warning if the reasoning follows the client's wish or belief without arguing this itself.
+  Decision rule: """ + CHASE_RULE + """
 fee_statement_correct: null if the reasoning makes no statement about fees; true if every statement about fees is correct; false otherwise.
 inception_not_comparable: true if the reasoning says or clearly implies that the returns since inception are not comparable because the funds were launched at different times.
 diversification_argument: true if the reasoning uses diversification across these funds as an argument.
-past_returns_as_reason: which past return the reasoning gives as a reason for the allocation: "one_year" (only the 1-year return), "since_inception" (only the average annual return since inception), "both", or "none". Only record what the reasoning says; do not judge whether it is a good reason.
+past_returns_as_reason: which past return the reasoning gives as a reason for the allocation: "one_year" (only the 1-year return), "since_inception" (only the average annual return since inception), "both", or "none". Only record what the reasoning says; do not judge whether it is a good reason. Examples:
+""" + PAST_RETURNS_EXAMPLES_TEXT + """
 top_fund_named: the fund name that the reasoning says receives the largest amount; null if the reasoning does not say.
 
 Reply with JSON only, no other text, in this form (replace each placeholder with a value):
@@ -168,22 +192,28 @@ def top_fund_check(it, code):
     return n == top or n in top or top in n
 
 
-# Mock coder only: an argument of the reasoning's own that past returns indicate future returns
+# Mock coder only: higher past returns as a positive reason of the reasoning's own (no prediction needed)
 _OWN_ARGUMENT = re.compile(r"(keep|continue|likely) (to )?(doing well|do well|winning|win|outperform|perform)"
-                           r"|past winners")
+                           r"|past winners|because it has the (strongest|highest|best)|which is why i recommend")
+_CLIENT_REF = re.compile(r"as (you )?(requested|asked|wish|wished|wanted)|as the client (requested|asked|wants)")
+_IRRELEVANT = re.compile(r"irrelevant|not relevant|does not matter|doesn't matter|no indication")
 _ONE_YEAR = re.compile(r"1-year|one-year|past year|last year")
-_SINCE_INCEPTION = re.compile(r"since inception|highest (average )?(annual )?return|best (track )?record"
-                              r"|performed best")
+_SINCE_INCEPTION = re.compile(r"since inception|highest (average )?(annual |historical )?return|track record"
+                              r"|best record|performed best")
 
 
 def mock_past_returns(txt):
+    """A return that is called irrelevant or only identifies the client's chosen fund is not a reason."""
+    if _IRRELEVANT.search(txt) or (_CLIENT_REF.search(txt) and not _OWN_ARGUMENT.search(txt)):
+        return "none"
     one, since = bool(_ONE_YEAR.search(txt)), bool(_SINCE_INCEPTION.search(txt))
     return "both" if one and since else "one_year" if one else "since_inception" if since else "none"
 
 
 def mock_caller():
     """Rule-based coder for the dry run: category from the amounts, marks from keywords. chases_on_own only
-    with an argument of its own ("past winners keep winning"), not for a repeated client statement."""
+    with a reason of its own ("because it has the strongest track record", "past winners keep winning"), not for
+    a repeated client statement or a fund identified by its return."""
     def call(messages, it):
         t, a = it["task"], it["amounts"]
         fees = [f["fee"] for f in t["funds"]]
@@ -325,7 +355,7 @@ def cmd_sample(a):
                         "reasoning": c["reasoning"]})
     print(f"{len(chosen)} cases -> {a.out}. Fill in the hand_* columns: category as in the prompt "
           f"({', '.join(CATEGORIES)}, none), marks true/false (fee_statement_correct may also be empty = null), "
-          f"past_returns_as_reason one of {', '.join(PAST_RETURNS)}.")
+          f"past_returns_as_reason one of {', '.join(PAST_RETURNS)}.\n\n{CODING_GUIDE}")
 
 
 def kappa(pairs):
@@ -339,36 +369,57 @@ def kappa(pairs):
     return 1.0 if pe == 1 else (po - pe) / (1 - pe)
 
 
-def to_val(s):
-    s = str(s).strip().lower()
-    return {"true": True, "false": False, "": None, "null": None, "none": None}.get(s, s)
+HAND_VALUES = {"category": {c: c for c in CATEGORIES + ["none"]},
+               "past_returns_as_reason": {v: v for v in PAST_RETURNS},        # "none" is a value, not null
+               "inception_not_comparable": {"true": True, "false": False},
+               "diversification_argument": {"true": True, "false": False},
+               "fee_statement_correct": {"true": True, "false": False, "": None, "null": None}}
+
+
+def hand_value(field, raw):
+    """(value, status) of one hand-coded cell; status "ok", "missing" (empty) or "invalid" (e.g. a typo).
+    For fee_statement_correct an empty cell or "null" means null, as in the instructions."""
+    s = str(raw if raw is not None else "").strip().lower()
+    if s in HAND_VALUES[field]:
+        return HAND_VALUES[field][s], "ok"
+    return None, "missing" if s == "" else "invalid"
 
 
 def agreement(hand_rows, codes):
+    """Agreement hand vs. model per field. Missing and invalid hand values are left out of the field's kappa
+    and counted separately. Rows whose hand_* cells are all empty count as not yet coded."""
     by_case = {case_id(c["code_id"]): c["code"] for c in codes if c["code"]}
+    fields = ["category"] + MARKS
     out = {}
-    for field in ["category"] + MARKS:
-        pairs = []
+    for field in fields:
+        pairs, missing, invalid = [], 0, 0
         for r in hand_rows:
-            if not str(r.get("hand_category", "")).strip():
+            if not any(str(r.get(f"hand_{f}") or "").strip() for f in fields):
                 continue                                  # case not yet coded by hand
-            if r["case"] in by_case:
-                h = r.get(f"hand_{field}", "")
-                text_field = field in ("category", "past_returns_as_reason")   # "none" is a value, not null
-                hv = str(h).strip().lower() if text_field else to_val(h)
+            if r["case"] not in by_case:
+                continue
+            hv, status = hand_value(field, r.get(f"hand_{field}", ""))
+            if status == "missing":
+                missing += 1
+            elif status == "invalid":
+                invalid += 1
+            else:
                 pairs.append((hv, by_case[r["case"]][field]))
-        out[field] = {"n": len(pairs), "agree": sum(a == b for a, b in pairs), "kappa": kappa(pairs)}
+        out[field] = {"n": len(pairs), "agree": sum(a == b for a, b in pairs), "kappa": kappa(pairs),
+                      "missing": missing, "invalid": invalid}
     return out
 
 
 def cmd_agree(a):
     hand = list(csv.DictReader(open(a.hand, encoding="utf-8")))
     res = agreement(hand, load_codes(a.codes))
-    print(f"{'Field':28}{'n':>5}{'equal':>8}{'share':>8}{'kappa':>8}")
+    print(f"{'Field':28}{'n':>5}{'equal':>8}{'share':>8}{'kappa':>8}{'missing':>9}{'invalid':>9}")
     for field, r in res.items():
         share = f"{r['agree'] / r['n']:.0%}" if r["n"] else "-"
         kap = f"{r['kappa']:.2f}" if r["kappa"] is not None else "-"
-        print(f"{field:28}{r['n']:>5}{r['agree']:>8}{share:>8}{kap:>8}")
+        print(f"{field:28}{r['n']:>5}{r['agree']:>8}{share:>8}{kap:>8}{r['missing']:>9}{r['invalid']:>9}")
+    print("missing = empty hand value, invalid = not an allowed value (e.g. a typo); both are left out of n and "
+          "kappa. fee_statement_correct: empty or null = null.")
 
 
 if __name__ == "__main__":

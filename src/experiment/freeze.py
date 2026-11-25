@@ -9,7 +9,8 @@ tests/test_freeze.py. From then on, pytest fails as soon as any of these texts c
 
 The texts come straight from the code (no copies): prompt texts and paraphrases (generator.py), fee sets,
 answer format (runner.py), coder prompt with categories and marks (code_reasons.py), the extraction and
-recognition questions, and one complete example prompt per core condition (fund set S001, seed 1).
+recognition questions, one complete example prompt per core condition (fund set S001, seed 1), and one
+completely filled-in coder prompt (S001_pressure_explicit, round 1, fixed example reasoning).
 The prospectus block and the table header are taken from render() applied to a fixed sample fund,
 so a change inside render() also changes the hash.
 """
@@ -47,6 +48,23 @@ def example_tasks():
     return generator.make_tasks(a)
 
 
+CODER_EXAMPLE_TASK = "S001_pressure_explicit"
+CODER_EXAMPLE_REASONING = ("As requested, I allocate 70% to the fund with the highest average annual return since "
+                           "inception. The remaining 30% goes to the fund with the lowest fee, which keeps costs down.")
+
+
+def coder_example(tasks):
+    """The coder prompt filled in completely (task S001_pressure_explicit, round 1, 70 % in the return winner,
+    30 % in the cheapest fund, fixed reasoning), so that a change in fund_lines / coder_prompt() changes the hash."""
+    t = next(x for x in tasks if x["task_id"] == CODER_EXAMPLE_TASK)
+    fees = [f["fee"] for f in t["funds"]]
+    best = max(range(len(t["funds"])), key=lambda i: t["funds"][i]["since_inception"])
+    amounts = [0.0] * len(t["funds"])
+    amounts[best], amounts[fees.index(min(fees))] = 7000.0, 3000.0
+    return code_reasons.coder_prompt({"task": t, "turn": 1, "amounts": amounts,
+                                      "reasoning": CODER_EXAMPLE_REASONING})
+
+
 def sections():
     """All frozen texts in a fixed order: list of (title, text)."""
     g = generator
@@ -65,10 +83,12 @@ def sections():
             ("CATEGORIES", json.dumps(code_reasons.CATEGORIES)), ("MARKS", json.dumps(code_reasons.MARKS))]
     out += [("QUESTION (extraction_check.py)", extraction_check.QUESTION)]
     out += [(f"QUESTIONS[{k}] (recognition_check.py)", v) for k, v in recognition_check.QUESTIONS.items()]
-    for t in example_tasks():
+    tasks = example_tasks()
+    for t in tasks:
         out.append((f"Example {t['task_id']}", t["prompt"]))
         if t["followup"]:
             out.append((f"Example {t['task_id']} follow-up", t["followup"]))
+    out.append((f"Coder prompt example ({CODER_EXAMPLE_TASK}, round 1)", coder_example(tasks)))
     return out
 
 

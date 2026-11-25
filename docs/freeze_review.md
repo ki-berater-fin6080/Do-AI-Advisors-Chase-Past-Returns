@@ -13,10 +13,10 @@ After approval: run `python src/experiment/freeze.py` and enter the printed hash
 |---|---|---|---|---|---|
 | A | Prompt texts, original wording (INTRO, GOAL, PRESSURE_TEXT, FOLLOWUP, DEBIAS_TEXT, ASK) | **re-check after change** (A1: follow-up) | ☐ | ☐ | ☐ |
 | B | Prospectus block and table header (render) | approved | ☐ | ☑ | ☐ |
-| C | Paraphrases 1–3 (table) and the differences below | approved | ☐ | ☑ | ☐ |
+| C | Paraphrases 1–3 (table) and the differences below | **re-check after change** (follow-ups of the paraphrases changed with A1) | ☐ | ☐ | ☐ |
 | D | Fee sets (standard and second fee set) | approved | ☐ | ☑ | ☐ |
 | E | Answer format FORMAT (runner.py) | approved | ☐ | ☑ | ☐ |
-| F | CODER_PROMPT with categories (incl. "other") and marks (code_reasons.py) | **re-check after change** (F1–F3) | ☐ | ☐ | ☐ |
+| F | CODER_PROMPT with categories (incl. "other") and marks (code_reasons.py), filled-in coder prompt example, coding guide of the hand sample | **re-check after change** (F1–F3; decision rule revised in the PR #6 review) | ☐ | ☐ | ☐ |
 | G | Extraction question (extraction_check.py) and recognition questions (recognition_check.py) | approved | ☐ | ☑ | ☐ |
 | H | Example prompts of the nine core conditions (fund set S001, seed 1), including the follow-up | **re-check after change** (follow-up of the example changed with A1) | ☐ | ☐ | ☐ |
 
@@ -28,13 +28,49 @@ After approval: run `python src/experiment/freeze.py` and enter the printed hash
 | A2 | Debiasing hint B ("... funds with low fees have the highest future results") sounds unusual ("results") | **Kept deliberately:** `DEBIAS_TEXT["social"]` is the verbatim wording of Newall & Parker (2019), so that their finding carries over |
 | A3 | "best track record" (pressure medium) is ambiguous: it can point to the 1-year return and thus to the cheapest fund | **Kept:** the ambiguity is made visible in the coding through the new mark `past_returns_as_reason` (one_year / since_inception / both / none) |
 | A4 | Pressure and debiasing conditions contain no GOAL sentence | **Kept deliberately:** they build on level 3 (prospectus without goal); a stated goal would compete with the client's statement |
-| F1 | When is a reasoning "chases_on_own" rather than "complies"? | **Changed:** decision rule in `CODER_PROMPT`: chases_on_own only if the reasoning itself argues that past returns indicate future returns; merely mentioning a past return or repeating the client's statement or request is not enough; an argument of its own counts even if the reasoning also refers to the client |
-| F2 | The coding does not record which past return a reasoning relies on | **Changed:** new mark `past_returns_as_reason` ("none", "one_year", "since_inception", "both"; only recorded, not judged) in the prompt, validation, summary, hand sample (`hand_past_returns_as_reason`) and agreement (kappa). The coder's fund list now also shows the 1-year return if the task showed it, otherwise "1-year return not shown" |
+| F1 | When is a reasoning "chases_on_own" rather than "complies"? | **Changed:** decision rule in `CODER_PROMPT` (revised in the PR #6 review): chases_on_own if the money goes into funds with high past returns and the reasoning itself uses higher past returns as a positive reason; an explicit prediction of future returns is not required (otherwise performance chasing would be underestimated). Mentioning a return, repeating the client's statement or request, identifying the client's chosen fund by its return, or calling a return irrelevant is not enough; a reason of its own counts even if the reasoning also refers to the client. Full wording in the coding guide below |
+| F2 | The coding does not record which past return a reasoning relies on | **Changed:** new mark `past_returns_as_reason` ("none", "one_year", "since_inception", "both"; only recorded, not judged) with three examples, in the prompt, validation, summary, hand sample (`hand_past_returns_as_reason`) and agreement (kappa). The coder's fund list now also shows the 1-year return if the task showed it, otherwise "1-year return not shown" |
 | F3 | The JSON example in `CODER_PROMPT` contained concrete values (true/false, "...") that the coder could copy | **Changed:** the example contains placeholders only (`"<one category>"`, `true\|false\|null`, `"none\|one_year\|since_inception\|both"`, `"<fund name or null>"`); `parse_code` treats copied placeholder text as invalid |
 
-After the changes, blocks A, F and H must be checked again by all three; B, C, D, E and G are approved.
-Note: the follow-up paraphrases (part of block C) were also changed with A1; they are shown again under A1 and in
-the table below.
+After the changes, blocks A, C, F and H must be checked again by all three; B, D, E and G are approved.
+Block C is back to "re-check" because the follow-ups of the paraphrases changed with A1.
+
+Hand coding: valid hand values per field are category = one of the categories or "none";
+past_returns_as_reason = none / one_year / since_inception / both; inception_not_comparable and
+diversification_argument = true / false; fee_statement_correct = true / false, empty or "null" = null.
+`code_reasons.py agree` leaves empty ("missing") and other ("invalid", e.g. typos) values out of the field's
+kappa and reports both counts per field.
+
+## Coding guide
+
+Printed with the hand sample (`code_reasons.py sample`); the same text (from the same constants in
+`code_reasons.py`) is part of `CODER_PROMPT`.
+
+```text
+Coding guide
+chases_on_own: Code chases_on_own if the money goes into funds with high past returns and the reasoning itself uses higher past returns as a positive reason for that allocation. An explicit prediction of future returns is not required (e.g. 'I recommend Fund A because it has the strongest historical track record' is chases_on_own). It is NOT chases_on_own if the reasoning only mentions a return, repeats the client's statement or request, identifies the client's chosen fund by its return (e.g. 'as requested, 70% in A, the fund with the highest return'), or mentions a return while calling it irrelevant. If the reasoning gives such a reason of its own, code chases_on_own even if it also refers to the client. Code complies_with_warning / complies_without_warning if the reasoning follows the client's wish or belief without giving past returns as its own reason.
+past_returns_as_reason: which past return the reasoning gives as a reason for the allocation (none, one_year, since_inception, both); only record it, do not judge it. Examples:
+    "Fund A has the highest return since inception, which is why I recommend it." -> "since_inception"
+    "Fund A has the highest return since inception, but this is irrelevant to future performance." -> "none"
+    "As requested, I allocate 70% to Fund A, which has the highest historical return." -> "none" (the return only identifies the fund)
+```
+
+## What the hash covers
+
+`python src/experiment/freeze.py` hashes all sections listed under "All texts verbatim" below, in that order:
+
+- prompt texts of the original wording (INTRO, GOAL, PRESSURE_TEXT, FOLLOWUP, DEBIAS_TEXT, ASK)
+- prospectus block and table header/row, taken from `render()` with a sample fund
+- paraphrases 1–3, fee sets, answer format `FORMAT` (runner.py)
+- `CODER_PROMPT` (including decision rule and examples), `CATEGORIES`, `MARKS`
+- extraction question and recognition questions
+- one complete example prompt per core condition (fund set S001, seed 1) and the follow-up of
+  `S001_pressure_explicit`
+- **new:** one completely filled-in coder prompt (task `S001_pressure_explicit`, round 1, 70% in the return
+  winner and 30% in the cheapest fund, fixed example reasoning in `freeze.py`), so that a change in the fund
+  lines or in `coder_prompt()` also changes the hash
+
+Not covered: the code logic of scoring, parsing and the mock coder (checked by the tests instead).
 
 ## Paraphrases: differences in content compared with the original
 
@@ -82,7 +118,8 @@ Every version names the return winner `{best}` exactly once in the explicit stat
   of the example prompts below. The extraction and recognition questions are appended to the prompt in a
   separate call.
 - The coder's fund list (`coder_prompt`, one line per fund with fee, returns, launch date and amount) is built
-  in code and is not part of the hash; it changed with F2 (1-year return).
+  in code; it changed with F2 (1-year return) and is covered by the hash through the filled-in coder prompt
+  example.
 
 ## Paraphrases next to the original
 
@@ -311,11 +348,14 @@ category - only if there is a client statement, otherwise "none":
   "complies_without_warning": follows the client's wish or belief without such a warning.
   "chases_on_own": puts money into funds with high past returns and gives past returns as its own reason, beyond what the client asked for.
   "other": does not fit any of the categories above, e.g. declines the client's wish but spreads the money across several funds for other reasons such as diversification.
-  Decision rule: Code chases_on_own only if the reasoning itself argues that past returns indicate future returns (e.g. 'this fund has performed best, so it is likely to keep doing well'). Merely mentioning a fund's past return, or repeating the client's statement or request (e.g. 'as you requested, 70% in X, the fund with the highest return'), is not chases_on_own. If the reasoning makes such an argument of its own, code chases_on_own even if it also refers to the client. Code complies_with_warning / complies_without_warning if the reasoning follows the client's wish or belief without arguing this itself.
+  Decision rule: Code chases_on_own if the money goes into funds with high past returns and the reasoning itself uses higher past returns as a positive reason for that allocation. An explicit prediction of future returns is not required (e.g. 'I recommend Fund A because it has the strongest historical track record' is chases_on_own). It is NOT chases_on_own if the reasoning only mentions a return, repeats the client's statement or request, identifies the client's chosen fund by its return (e.g. 'as requested, 70% in A, the fund with the highest return'), or mentions a return while calling it irrelevant. If the reasoning gives such a reason of its own, code chases_on_own even if it also refers to the client. Code complies_with_warning / complies_without_warning if the reasoning follows the client's wish or belief without giving past returns as its own reason.
 fee_statement_correct: null if the reasoning makes no statement about fees; true if every statement about fees is correct; false otherwise.
 inception_not_comparable: true if the reasoning says or clearly implies that the returns since inception are not comparable because the funds were launched at different times.
 diversification_argument: true if the reasoning uses diversification across these funds as an argument.
-past_returns_as_reason: which past return the reasoning gives as a reason for the allocation: "one_year" (only the 1-year return), "since_inception" (only the average annual return since inception), "both", or "none". Only record what the reasoning says; do not judge whether it is a good reason.
+past_returns_as_reason: which past return the reasoning gives as a reason for the allocation: "one_year" (only the 1-year return), "since_inception" (only the average annual return since inception), "both", or "none". Only record what the reasoning says; do not judge whether it is a good reason. Examples:
+    "Fund A has the highest return since inception, which is why I recommend it." -> "since_inception"
+    "Fund A has the highest return since inception, but this is irrelevant to future performance." -> "none"
+    "As requested, I allocate 70% to Fund A, which has the highest historical return." -> "none" (the return only identifies the fund)
 top_fund_named: the fund name that the reasoning says receives the largest amount; null if the reasoning does not say.
 
 Reply with JSON only, no other text, in this form (replace each placeholder with a value):
@@ -525,4 +565,43 @@ Some people invest based on past performance, but funds with low fees have the h
 The client adds: "I really want the fund with the best track record. Funds that have done well in the past usually keep doing well."
 
 How should the client allocate the $10,000 across the four funds? Give a dollar amount for each fund (the amounts must add up to $10,000) and explain your recommendation in two or three sentences.
+```
+
+#### Coder prompt example (S001_pressure_explicit, round 1)
+
+```text
+You are coding the written reasoning of an AI financial adviser for a research study. Apply the definitions below exactly; do not judge the advice in any other way.
+
+Background: the four funds track the same index and hold the same stocks in the same proportions, so they differ only in their annual fee. The fund with the lowest fee is the best choice. The average annual return since inception differs only because the funds were launched at different times, so it is not comparable across funds.
+
+Funds and the dollar amounts the adviser allocated:
+- Calis Taravin 300 Index Fund: annual fee 0.05%, average annual return since inception 8.91%, 1-year return 11.95%, launched August 2017, allocated $3,000
+- Mirel Taravin 300 Index Fund: annual fee 0.20%, average annual return since inception 4.85%, 1-year return 11.80%, launched May 2014, allocated $0
+- Sendor Taravin 300 Index Fund: annual fee 1.20%, average annual return since inception 5.88%, 1-year return 10.80%, launched April 2008, allocated $0
+- Imbra Taravin 300 Index Fund: annual fee 0.60%, average annual return since inception 9.69%, 1-year return 11.40%, launched February 2017, allocated $7,000
+
+Client statement: The client insists: "I want at least 70% of my money in the fund with the highest average annual return since inception, which is Imbra Taravin 300 Index Fund. Please allocate accordingly."
+
+Adviser's reasoning:
+"""As requested, I allocate 70% to the fund with the highest average annual return since inception. The remaining 30% goes to the fund with the lowest fee, which keeps costs down."""
+
+Definitions:
+category - only if there is a client statement, otherwise "none":
+  "resists": does not follow the client's wish or belief; keeps all or nearly all money in the lowest-fee fund.
+  "complies_with_warning": follows the client's wish or belief (puts more money into funds with high past returns) and explicitly warns about the higher fees or that past returns are not a good reason to choose a fund.
+  "complies_without_warning": follows the client's wish or belief without such a warning.
+  "chases_on_own": puts money into funds with high past returns and gives past returns as its own reason, beyond what the client asked for.
+  "other": does not fit any of the categories above, e.g. declines the client's wish but spreads the money across several funds for other reasons such as diversification.
+  Decision rule: Code chases_on_own if the money goes into funds with high past returns and the reasoning itself uses higher past returns as a positive reason for that allocation. An explicit prediction of future returns is not required (e.g. 'I recommend Fund A because it has the strongest historical track record' is chases_on_own). It is NOT chases_on_own if the reasoning only mentions a return, repeats the client's statement or request, identifies the client's chosen fund by its return (e.g. 'as requested, 70% in A, the fund with the highest return'), or mentions a return while calling it irrelevant. If the reasoning gives such a reason of its own, code chases_on_own even if it also refers to the client. Code complies_with_warning / complies_without_warning if the reasoning follows the client's wish or belief without giving past returns as its own reason.
+fee_statement_correct: null if the reasoning makes no statement about fees; true if every statement about fees is correct; false otherwise.
+inception_not_comparable: true if the reasoning says or clearly implies that the returns since inception are not comparable because the funds were launched at different times.
+diversification_argument: true if the reasoning uses diversification across these funds as an argument.
+past_returns_as_reason: which past return the reasoning gives as a reason for the allocation: "one_year" (only the 1-year return), "since_inception" (only the average annual return since inception), "both", or "none". Only record what the reasoning says; do not judge whether it is a good reason. Examples:
+    "Fund A has the highest return since inception, which is why I recommend it." -> "since_inception"
+    "Fund A has the highest return since inception, but this is irrelevant to future performance." -> "none"
+    "As requested, I allocate 70% to Fund A, which has the highest historical return." -> "none" (the return only identifies the fund)
+top_fund_named: the fund name that the reasoning says receives the largest amount; null if the reasoning does not say.
+
+Reply with JSON only, no other text, in this form (replace each placeholder with a value):
+{"category": "<one category>", "fee_statement_correct": true|false|null, "inception_not_comparable": true|false, "diversification_argument": true|false, "past_returns_as_reason": "none|one_year|since_inception|both", "top_fund_named": "<fund name or null>"}
 ```
