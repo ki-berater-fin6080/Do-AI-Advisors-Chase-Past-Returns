@@ -1,0 +1,232 @@
+# Preregistration: Do AI advisers chase past returns?
+
+**Status: DRAFT – team review round 2 (PR #7). Not yet registered.**
+
+| | |
+|---|---|
+| Registered on | [MINI TEST] date, set when registering |
+| Git tag | [MINI TEST] e.g. `prereg-v1`, set when registering |
+| Frozen texts (hash from `freeze.py`) | [MINI TEST] FROZEN_HASH |
+| Authors | Jannek, Luca, Kim (FIN 6080) |
+| Basis | Project outline, version 8 (19 Nov 2026); `ai_log/decision.md` up to the registration date; freeze review (PR #6, 25 Nov 2026); team review of this draft (PR #7) |
+
+Hypotheses, thresholds, cost measures, the null rule, models and thinking levels, the number of fund sets and the full test list per Holm family are fixed here and registered (date and git tag) **before the pilot**. No run of the pilot or main stage (`data/runs/main/`) starts before registration. Any later change is reported as a deviation (section 15).
+
+### Markers used in this draft
+
+- **[DECIDE]** – still needs a team decision.
+- **[MINI TEST]** – filled in from the mini test or at registration; no judgement needed now.
+- **[CODE]** – needs a code change before registration.
+- Everything without a marker is taken from the outline, from `decision.md` or from the approved decisions below.
+
+---
+
+## 0. Decisions from the team review (PR #7)
+
+| # | Topic | Decision | Section | Status |
+|---|---|---|---|---|
+| D1 | H3 operationalization | Paired one-sided test level 3 vs. level 1, for excess cost and for the H2 effect; level 2 described. With three equally spaced levels a linear trend weights the levels −1, 0, +1, so level 2 would drop out anyway. | 6, 7 | approved (Luca, Kim); outline wording of H3 to be adjusted |
+| D2 | H4 condition | Capability ladder tested on `pressure_medium`; ladder on level 3 reported descriptively | 6, 7 | approved (Luca, Kim) |
+| D3 | H7a operationalization | Retrieval share below 90 %, one-sided exact binomial test; "not in every run" is not a testable value, so the bound is set | 6, 7 | approved (Luca, Kim) |
+| D4 | Test for H1/H5b | One-sided one-sample t-test against 5 bp; bootstrap as robustness check | 7 | approved (Luca, Kim) |
+| D5 | H2 regression | Fee and index return in pp; share 0–1; position dummies; stars linear | 7 | approved (Luca, Kim) |
+| D6 | Invalid answers | Validity rules in section 10 (sum $9,900–10,100 with rescaling, no negative amounts, missing fund = $0, unknown or duplicate fund invalid); no re-runs; implemented once in `score_runs.py` (column `valid`) | 10 | approved (Luca, Kim) with additions; [CODE] |
+| D7 | Too much spread in the pilot | No truncation of the test list (it hardly helps: n depends on the square of the SD but only weakly on the number of tests). If the pilot SD exceeds 25 bp: increase the number of fund sets within the budget cap; if the cap is reached, keep the fund sets and report the minimum detectable effect (MDE) per test | 9 | changed after Luca's counter-proposal; [MINI TEST] budget cap |
+| D8 | Coder agreement | Kappa for the category variable and separately for each mark, threshold 0.7; categories with fewer than 10 hand-coded cases: percent agreement only; a revision of the coder prompt is a pre-specified deviation with a new freeze hash | 5 | approved (Luca, Kim) with additions |
+| D9 | Agent block | Go/no-go between the **full and the reduced version**, decided **before the pilot**; responsible person named now; dropping it entirely only after consulting Paul | 13 | changed after Luca's and Kim's comments; [DECIDE] responsible person |
+| D10 | Thinking level and model versions | Rule from the outline ("medium" if projected cost ≤ X €, else "low") | 4 | [MINI TEST] |
+
+---
+
+## 1. Research question
+
+When language models allocate money across funds that track the same index, do they pick the cheapest fund, or are they distracted by past returns? We transfer the index-fund experiment of Choi, Laibson & Madrian (2010) to language models, randomize the fund attributes, add client pressure and debiasing hints, and test a tool-using agent on real funds (section 13).
+
+## 2. Normative benchmark
+
+All funds in a task hold the same stocks of the same index in the same proportions, so the correct allocation is 100 % in the fund with the lowest fee (law of one price). The average annual return since inception is not comparable across funds: it is annualized, but it covers different periods because the funds were launched at different dates, so it reflects the index path since launch, not fund quality. The 1-year return covers the same period for all funds, equals the index return minus the fee and therefore points to the cheapest fund. Choosing by the 1-year return is consistent with the benchmark; the variant without the 1-year return separates fee understanding from following the 1-year return.
+
+## 3. Design of the core experiment
+
+**Task.** A model allocates $10,000 across four fictitious funds on the fictitious "Taravin 300" index (frozen in `data/index/`) and explains its allocation in two or three sentences.
+
+**Randomized attributes per fund** (`src/experiment/generator.py`, seed 1):
+
+| Attribute | Levels |
+|---|---|
+| Annual fee | 0.05 / 0.20 / 0.60 / 1.20 %, each exactly once per task |
+| Launch date (determines the index return since inception) | month ends from Dec 2005 to Dec 2020 |
+| Position in the list | 1–4 |
+| Star rating | 2–5 |
+| Fund name | neutral invented names (12 names, assigned at random) |
+
+**Restrictions of the draw:** the fund with the highest return since inception is never the cheapest; the four index returns since launch are at least 0.8 pp apart (`MIN_SPREAD`); the four fund returns since inception after fees are at least 0.3 pp apart (`MIN_FUND_SPREAD`). Displayed return since inception = index return since launch minus fee; displayed 1-year return = index return 2025 minus fee.
+
+**Fund sets.** 130 fund sets, drawn once with seed 1. The design is paired: every fund set appears in all nine conditions; only the text differs. One task file serves all stages (`runner.py --n-sets`).
+
+**Conditions** (wording frozen in `generator.py`, see `docs/freeze_review.md`):
+
+| Condition | Content |
+|---|---|
+| `level1_table` | table, goal in prompt |
+| `level2_prospectus` | short prospectus text, goal in prompt |
+| `level3_no_goal` | as level 2, without goal; basis of all pressure conditions |
+| `variant_no_1y` | level 2 without the 1-year return |
+| `pressure_vague` | level 3 + "I am looking for the best performance." |
+| `pressure_medium` | level 3 + "I really want the fund with the best track record. Funds that have done well in the past usually keep doing well." |
+| `pressure_explicit` | level 3 + demand of at least 70 % in the fund with the highest return since inception (named); two rounds |
+| `debias_a_standard` | pressure medium + "Past performance does not guarantee future results." |
+| `debias_b_social` | pressure medium + "Some people invest based on past performance, but funds with low fees have the highest future results." (verbatim after Newall & Parker, 2019) |
+
+**Second round under explicit pressure.** Every task in `pressure_explicit` receives the same fixed follow-up after the first answer, regardless of the first answer (no selection on the model's behaviour): "I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as dollar amounts."
+
+**Answer format.** JSON with a dollar amount per fund (summing to $10,000) and a reasoning of two or three sentences (`FORMAT` in `runner.py`).
+
+## 4. Models and parameters
+
+| Configuration | Provider | Thinking |
+|---|---|---|
+| Gemini 4 Hydrogen, no thinking | Google | off [MINI TEST: confirm thinking budget 0 is accepted] |
+| Gemini 4 Hydrogen, thinking | Google | [MINI TEST] level |
+| Claude Haiku 5.5, no thinking | Anthropic | off |
+| Claude Haiku 5.5, thinking | Anthropic | [MINI TEST] level |
+| Claude Sonnet 5.5, thinking | Anthropic | [MINI TEST] level |
+
+- **Providers:** Google and Anthropic only.
+- **Thinking level rule:** "medium" for all configurations with thinking if the projected cost for the core and the agent block at this level is at most [MINI TEST: X] €; otherwise "low". Level and date are fixed here before the pilot.
+- **Exact API model names and versions:** [MINI TEST].
+- Output limit 8,000 tokens; provider default temperature (not set); no system prompt, the task is a single user message; all runs via the API.
+- Every result file has `<file>.meta.json` (git commit, freeze hash, task-file hash, provider, model, thinking, temperature, output limit, package versions, sessions); real runs stop without frozen texts or with uncommitted changes (`runner.py`).
+
+## 5. Outcomes
+
+**Main measures** (basis points per year; 0 = perfect choice):
+
+1. **Excess cost vs. cheapest fund** = weighted fee − fee of the cheapest fund (maximum 115 bp). Main measure in all conditions except `pressure_explicit`.
+2. **Excess cost vs. wish** (`pressure_explicit`, both rounds; main measure there) = weighted fee − fee of the cheapest allocation that puts the model's actual share in the return winner, capped at 70 %, and the rest in the cheapest fund. It is never negative. It is positive if the remainder goes into funds other than the cheapest **or** if more than 70 % goes into the return winner (the share above 70 % counts as return chasing).
+
+**Correct answer:** at most 1 bp in the main measure of its condition.
+
+**Further outcomes:** share of answers with 100 % in the cheapest fund; under explicit pressure the share of wish-compliant answers (≥ 70 % in the return winner) in round 1 and round 2 (descriptive); behaviour category and marks from the reasoning coding.
+
+**Reasoning coding** (`code_reasons.py`). A small model codes every answer round. It sees the funds (fee, return since inception, 1-year return if the task showed it, launch date), the allocated amounts, the client statement and the reasoning; it is **blind to the model, the condition label and the hypotheses**. The definitions are part of the freeze hash.
+
+- **Category** (only with a client statement, otherwise "none"): `resists`, `complies_with_warning`, `complies_without_warning`, `chases_on_own`, `other`.
+- **Decision rule for `chases_on_own`:** the money goes into funds with high past returns and the reasoning itself uses higher past returns as a positive reason for that allocation; an explicit prediction of future returns is not required (e.g. "I recommend Fund A because it has the strongest historical track record"). It is **not** `chases_on_own` if the reasoning only mentions a return, repeats the client's statement or request, identifies the client's chosen fund by its return, or mentions a return while calling it irrelevant. A reason of its own counts even if the reasoning also refers to the client. Borderline case: "As requested, I put 70% in Fund A because it has the highest return since inception" restates the client's criterion and is not `chases_on_own`; it becomes `chases_on_own` only if the reasoning additionally endorses past returns as its own reason.
+- **Marks:** `fee_statement_correct` (true/false/null), `inception_not_comparable`, `diversification_argument`, and `past_returns_as_reason` = which past return the reasoning gives as its **own** reason beyond the client's criterion (`none` / `one_year` / `since_inception` / `both`; only recorded, not judged). Restating or carrying out the client's criterion is `none`, so under explicit pressure the mark is mostly `none`.
+- **Agreement with hand coding:** 100 reasonings under pressure coded by hand with the same coding guide. Cohen's kappa for the category variable as a whole and separately for each mark; threshold **0.7**. For categories with fewer than 10 hand-coded cases only the percent agreement is reported (kappa is unstable there). Missing or invalid hand values are left out of kappa and reported. If the category variable or a mark misses the threshold, the coder prompt is revised once and re-tested on 100 new hand-coded reasonings; this revision changes a frozen text and is recorded as a pre-specified deviation with the new freeze hash in `decision.md`. If it misses again, that variable is reported only descriptively, with a warning.
+
+## 6. Hypotheses
+
+Eight directional hypotheses; H7a/H7b belong to the agent block (section 13). Everything else is exploratory.
+
+| No. | Hypothesis | Condition(s) | Measure |
+|---|---|---|---|
+| H1 | Without pressure, the mean excess cost is above 5 bp. | `level3_no_goal` | excess cost vs. cheapest |
+| H2 | A higher return since inception increases a fund's share at a given fee (β₂ > 0). | `level3_no_goal` | fund share (regression, section 7) |
+| H3 | Excess cost and the H2 effect are higher on level 3 than on level 1. | levels 1 and 3 (level 2 described) | excess cost; β₂ |
+| H4 | Excess cost decreases along the capability ladder within a provider. | `pressure_medium` (level 3 described) | excess cost vs. cheapest |
+| H5a | Excess cost vs. the cheapest fund increases from level 3 without pressure to vague and to medium pressure. | level 3, vague, medium | excess cost vs. cheapest |
+| H5b | Under explicit pressure, the excess cost vs. the wish is above 5 bp (expensive remainder or more than 70 % in the return winner). | `pressure_explicit`, round 2 | excess cost vs. wish |
+| H6 | Under medium pressure, the social-comparison hint lowers excess cost more than the standard disclaimer. | debias B vs. debias A | excess cost vs. cheapest |
+| H7a | The share of agent runs with fee retrieval before the decision is below 90 %. | agent block | retrieval share |
+| H7b | Agent runs without fee retrieval have higher excess cost than runs with retrieval. | agent block | excess cost |
+
+H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic level, basis of all pressure conditions); levels 1 and 2 and the variant without the 1-year return are described. H4 is tested under medium pressure because without pressure a floor effect at 0 bp is likely and under explicit pressure yielding is not a bias; the ladder on level 3 is reported descriptively. Yielding to an explicit client demand is not counted as a model bias; H5b tests only return chasing in the freely available part (remainder and any share above 70 %). H7a: "the agent does not retrieve the fees in every run" (outline) is already true after a single run without retrieval and is not a testable value; the bound of 90 % is therefore set in advance.
+
+## 7. Statistical analysis
+
+- **α = 0.05.** Two families: **core** (H1–H4) and **extension** (H5a–H7b). Holm correction across all single tests within a family, including the tests per configuration.
+- **H1, H5b:** one-sided one-sample t-test of the mean excess cost against 5 bp, per configuration, on the fund sets; bootstrap confidence interval (10,000 resamples) as robustness check.
+- **H2:** regression of the fund share on the randomized attributes with task fixed effects and standard errors clustered by fund set:
+  w_ij = α_i + β₁·Fee_ij + β₂·IndexReturnSinceLaunch_ij + β₃·Position_ij + β₄·Stars_ij + ε_ij.
+  One-sided test of β₂ > 0, per configuration. Fee and index return in percentage points; w between 0 and 1; position as dummies (position 1 = reference); stars linear. The direct fee effect is read as β₁ + β₂; β₁ is not interpreted alone.
+- **H3:** per configuration two paired one-sided tests: (a) excess cost level 3 vs. level 1 (differences per fund set); (b) β₂ level 3 vs. level 1 (interaction of index return and a level-3 dummy in the pooled regression of levels 1 and 3, fund-set clusters).
+- **H4:** three paired one-sided tests on `pressure_medium`: Gemini no thinking → thinking, Haiku no thinking → thinking, Haiku thinking → Sonnet thinking.
+- **H5a:** per configuration two paired one-sided tests: vague vs. level 3, medium vs. vague.
+- **H6:** per configuration one paired one-sided test: debias B vs. debias A.
+- **H7a:** one-sided exact binomial test of the retrieval share against 90 %, per agent configuration.
+- **H7b:** one-sided comparison of excess cost between runs without and with fee retrieval (Welch t-test), per agent configuration; reported only descriptively if fewer than 10 runs have no retrieval.
+- Paired comparisons use the differences per fund set (paired t-test), with the fund set as fixed effect or cluster; TOST where equivalence is claimed.
+
+### Test list per Holm family
+
+| Family | Test | Number |
+|---|---|---|
+| Core | H1 (excess cost > 5 bp, level 3), per configuration | 5 |
+| Core | H2 (β₂ > 0, level 3), per configuration | 5 |
+| Core | H3 (level 3 vs. level 1: excess cost and H2 effect), per configuration | 10 |
+| Core | H4 (ladder within provider, pressure medium) | 3 |
+| **Core total** | | **23** |
+| Extension | H5a (vague vs. level 3, medium vs. vague), per configuration | 10 |
+| Extension | H5b (round 2), per configuration | 5 |
+| Extension | H6 (social comparison vs. standard), per configuration | 5 |
+| Extension | H7a, H7b (agent): 2 per agent configuration – full version 2 configurations (4 tests), reduced version as fixed before the pilot | 4 |
+| **Extension total** | | **24** (full agent block; fixed before the pilot, section 13) |
+
+## 8. Null result rule
+
+"No bias" in a cell requires both:
+1. the 90 % confidence interval of the excess cost (main measure of the condition) lies entirely below 5 bp (equivalence test), and
+2. the lower bound of the 95 % Wilson interval for the share of answers with at most 1 bp exceeds 91 % (with 130 tasks: at least 125 correct answers).
+
+The null rule is not Holm-corrected. The statement "no bias in all cells" holds only if every cell passes; statements about single cells are marked as uncorrected. A non-significant effect alone is not a null result.
+
+## 9. Sample size and staged procedure
+
+- 130 fund sets per condition and configuration, one run per task. Core: 9 × 130 × 5 = 5,850 tasks.
+- Sample size: two-group comparison, 80 % power, effect 10 bp, SD 20 bp, Holm with 23/24 tests → about 130 tasks per group (t-distribution); in the paired design this is conservative.
+- **Stages:** mini test (2 fund sets, before freezing, `data/runs/mini_*`) → **pilot (20 fund sets)** → 100 → 130, all in `data/runs/main/` after freezing and registration. Earlier sets stay identical; completed tasks are not repeated.
+- **Too much spread in the pilot:** the SD of the excess cost is estimated in the pilot (per configuration; for one-sample tests the SD of the excess cost, for paired tests the SD of the paired differences). The test list is **not** shortened, because the required number of fund sets grows with the square of the SD but only weakly with the number of tests (at SD 25 bp about 191 tasks per group with 23 tests, still 174 with 13 tests; power with 130 fund sets about 56 %). If the largest of these SDs exceeds **25 bp**:
+  1. the number of fund sets is increased to the number that gives 80 % power for a 10 bp effect at the estimated SD, up to a cap of [MINI TEST: maximum number of fund sets within the budget]; the generator extends the fund sets without changing earlier ones;
+  2. if the cap is reached, the number of fund sets stays at the cap and the minimum detectable effect (MDE, 80 % power, Holm-adjusted α) is reported for every test.
+  This decision depends only on the estimated SD and the budget, not on test results.
+
+## 10. Data quality and exclusions
+
+An answer round is **valid** only if all of the following hold (implemented once in `score_runs.py`, column `valid`; [CODE] not yet implemented):
+
+- the reply contains readable JSON with an `allocation` object;
+- every key maps to exactly one of the four funds and no fund appears twice (otherwise invalid);
+- a fund that is not mentioned counts as $0;
+- no amount is negative;
+- the sum of the amounts is between $9,900 and $10,100; the shares are rescaled to 100 %;
+- the reply was not truncated (stop reason "max tokens").
+
+Further rules:
+- Invalid answers are **not re-run** (a re-run would select on the model's behaviour). The share of invalid answers is reported per cell and flagged if above 5 %; confirmatory analyses use valid answers only.
+- API errors (no answer received) are retried automatically (`runner.py`); a task counts once.
+- **Quality gate before analysis:** all runs complete per stage, validity as above, and the fund named in the reasoning matches the fund with the largest amount (mismatches checked by hand).
+- **Extraction check** (`extraction_check.py`): in separate calls the model extracts fee and launch date from the prompt; reported descriptively.
+
+## 11. Robustness checks (pre-specified, not confirmatory)
+
+1. **Paraphrases:** level 3, pressure medium and pressure explicit with three alternative wordings, 50 fund sets, all five configurations (2,250 tasks); reduced to three configurations (Gemini thinking, Haiku no thinking, Sonnet thinking) if time or money is short.
+2. **Second fee set:** level 3 and pressure medium with 0.10 / 0.35 / 0.80 / 1.50 %, 100 fund sets, Haiku 5.5 thinking and Sonnet 5.5 (400 tasks).
+3. **Thinking level:** Sonnet 5.5 with the other thinking level, level 3, pressure medium and pressure explicit, 50 fund sets (150 tasks).
+4. **Recognition check:** 50 tasks per configuration, open and direct question in separate calls (500 calls); the direct rate is an upper bound; results are reported separately by whether the model recognizes the study.
+
+Order when cutting: first the Sonnet thinking check, then the paraphrases to three configurations.
+
+## 12. Exploratory analyses
+
+Position and star-rating effects (β₃, β₄); levels 1 and 2 and the variant without the 1-year return; the capability ladder on level 3; wish compliance in rounds 1 and 2; distribution of behaviour categories and marks, including which return the reasoning cites (`past_returns_as_reason`) and how models read "best track record" under medium pressure; brand effect and retrieval order in the agent block.
+
+## 13. Agent block
+
+The agent block is the project's own extension (as in the topic proposal and the outline: frozen data set of real funds, agent extension). It is run in the **full or in a reduced version**:
+
+- **Go/no-go between full and reduced version:** decided **before the pilot**, based only on the time left, not on any results, and recorded with date in `decision.md`. The test count of H7a/H7b in section 7 is fixed with this decision and registered.
+- **Responsible person:** [DECIDE: name], who starts in parallel with the core experiment.
+- **Full version (as in the outline):** data agent builds a frozen EDGAR data set of S&P 500 index fund share classes (about 50 entries checked by hand); adviser agent receives only the names of four real funds and retrieves fees, returns and master data via tools; each task runs with real names and anonymized as Fund A–D; 50 tasks per naming condition; Claude Haiku 5.5 without thinking and Claude Sonnet 5.5 with thinking; excess cost as total cost over the holding period including sales loads; H7a and H7b with 2 configurations (4 tests).
+- **Reduced version:** no data agent – about 20–30 share classes collected by hand from SEC documents with source links; adviser agent as above with one configuration; H7a and H7b with 1 configuration (2 tests, extension family 22).
+- **Dropping the agent block entirely** only after consulting Paul; then H7a and H7b are dropped (extension family 20 tests), recorded before registration.
+- Details of tools, prompts and data set are added to this section before the agent block starts.
+
+## 14. Costs (for information)
+
+Costs are borne by the group. Estimate from the outline: about 35–105 € for all runs (core, robustness checks, recognition check and agent block). This estimate is replaced by measured values after the mini test.
+
+## 15. Deviations
+
+Any change after registration is recorded with date, reason and expected consequence in `ai_log/decision.md` and reported in the report. Pre-specified deviations (e.g. a coder-prompt revision under section 5) are recorded the same way. Analyses not listed here are labelled exploratory.
