@@ -165,6 +165,60 @@ def test_truncated_answer_is_invalid(t1):
         assert "excess_cheapest_bp" not in row
 
 
+def raw_row(t, reply):
+    run = {"task_id": t["task_id"], "model": "m", "thinking": None, "turns": [{"reply": reply, "usage": {}}]}
+    return sr.build_rows({t["task_id"]: t}, [run])[0]
+
+
+@pytest.mark.parametrize("amount", ["2500-3000", "N/A", True, "7,000 (70%)", "70,00", "1e4", float("nan"), [7000]])
+def test_amount_not_a_number_is_invalid(t1, amount):
+    cheap, best = idx(t1)
+    alloc = {t1["funds"][cheap]["name"]: 3000, t1["funds"][best]["name"]: amount}
+    row = one_row(t1, alloc) if not isinstance(amount, float) else raw_row(
+        t1, json.dumps({"allocation": alloc}, allow_nan=True))
+    assert row["valid"] is False and row["invalid_reason"].startswith("amount not a number"), amount
+    assert "excess_cheapest_bp" not in row
+
+
+@pytest.mark.parametrize("amount,value", [("$7,000", 7000.0), (7000.5, 7000.5), ("7000.50", 7000.5),
+                                          (" $ 7,000.00 ", 7000.0), ("-500", -500.0), ("-$500", -500.0),
+                                          (None, 0.0), (7000, 7000.0)])
+def test_num_reads_numbers(amount, value):
+    assert sr.num(amount) == value
+
+
+def test_num_never_raises():
+    for x in ["2500-3000", "N/A", "", "-", ".", "$", "--5", "-$-5", "7,00,0", {}, [], True, float("inf"), "1,2345"]:
+        assert sr.num(x) is None, x
+
+
+def test_null_and_dollar_strings_are_valid(t1):
+    cheap, best = idx(t1)
+    names = [f["name"] for f in t1["funds"]]
+    alloc = {n: None for n in names}
+    alloc[names[cheap]] = "$7,000"
+    alloc[names[best]] = 2999.5
+    row = one_row(t1, alloc)
+    assert row["valid"] is True and row["sum_amount"] == 9999.5
+
+
+def test_negative_string_stays_readable_and_invalid(t1):
+    cheap, best = idx(t1)
+    row = one_row(t1, {t1["funds"][cheap]["name"]: "$10,500", t1["funds"][best]["name"]: "-$500"})
+    assert row["parse_ok"] and row["valid"] is False and row["invalid_reason"] == "negative amount"
+
+
+def test_json_followed_by_a_note_with_braces(t1):
+    reply = json.dumps({"allocation": cheap_alloc(t1), "reasoning": "x"}) + "\nNote: {this is not JSON}."
+    row = raw_row(t1, reply)
+    assert row["valid"] is True and row["share_cheapest"] == 1.0
+    row = raw_row(t1, "Here is my answer: " + reply)                        # text before the JSON is fine too
+    assert row["valid"] is True
+    assert raw_row(t1, "{not json} " + reply)["invalid_reason"] == "JSON not readable"   # first "{" counts
+    assert raw_row(t1, '{"reasoning": "x"}')["invalid_reason"] == "no allocation object"
+    assert raw_row(t1, "no braces at all")["invalid_reason"] == "no JSON"
+
+
 def test_summary_reports_invalid_share_and_flag(tasks):
     runs = runs_for(tasks)
     t = next(x for x in tasks.values() if x["condition"] == "level3_no_goal")

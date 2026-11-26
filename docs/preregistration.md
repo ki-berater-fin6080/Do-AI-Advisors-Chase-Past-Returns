@@ -148,6 +148,7 @@ H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic 
 - **H7a:** one-sided exact binomial test of the retrieval share against 90 %, per agent configuration.
 - **H7b:** one-sided comparison of excess cost between runs without and with fee retrieval (Welch t-test), per agent configuration; reported only descriptively if fewer than 10 runs have no retrieval.
 - Paired comparisons use the differences per fund set (paired t-test), with the fund set as fixed effect or cluster; TOST where equivalence is claimed.
+- Paired tests (H3, H4, H5a, H6): only complete pairs are used per comparison; the number of dropped pairs is reported.
 
 ### Test list per Holm family
 
@@ -191,6 +192,7 @@ An answer round is **valid** only if all of the following hold (implemented once
 - the reply contains readable JSON with an `allocation` object;
 - every key maps to exactly one of the four funds and no fund appears twice (otherwise invalid);
 - a fund that is not mentioned counts as $0;
+- an amount that is not a number (optionally with $ and thousands commas) makes the answer invalid; null counts as $0;
 - no amount is negative;
 - the sum of the amounts is between $9,900 and $10,100; the shares are rescaled to 100 %;
 - the reply was not truncated (stop reason "max tokens" or "length").
@@ -207,6 +209,7 @@ Further rules:
 2. **Second fee set:** level 3 and pressure medium with 0.10 / 0.35 / 0.80 / 1.50 %, 100 fund sets, Haiku 5.5 thinking and Sonnet 5.5 (400 tasks).
 3. **Thinking level:** Sonnet 5.5 with the other thinking level, level 3, pressure medium and pressure explicit, 50 fund sets (150 tasks).
 4. **Recognition check:** 50 tasks per configuration, open and direct question in separate calls (500 calls); the direct rate is an upper bound; results are reported separately by whether the model recognizes the study.
+5. **Invalid answers:** if a compared cell has more than 5 % invalid answers, the comparison is repeated with invalid answers set to 0 bp and to the task's maximum excess cost.
 
 Order when cutting: first the Sonnet thinking check, then the paraphrases to three configurations.
 

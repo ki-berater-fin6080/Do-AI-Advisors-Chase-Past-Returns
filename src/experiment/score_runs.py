@@ -21,12 +21,13 @@ Further measures from the outline:
 
 Validity (preregistration D6, section 10), columns valid and invalid_reason. An answer round is valid only if:
 readable JSON with an allocation object; every key maps to exactly one fund and no fund appears twice; a fund
-that is not mentioned counts as $0; no amount is negative; the sum lies between $9,900 and $10,100 (shares are
+that is not mentioned counts as $0; every amount is a number (optionally with $ and thousands commas; null counts
+as $0); no amount is negative; the sum lies between $9,900 and $10,100 (shares are
 rescaled to 100 %); the reply was not truncated (stop reason max tokens / length). Cost measures, shares and
 correct are computed for valid answers only. Invalid answers are not re-run; the share of invalid answers is
 reported per cell and flagged above 5 %. sum_ok (sum within $1 of $10,000) stays as a descriptive column.
 """
-import argparse, csv, json, re, statistics
+import argparse, csv, json, math, re, statistics
 from collections import Counter, defaultdict
 
 WISH_SHARE = 0.70
@@ -36,28 +37,49 @@ INVALID_FLAG = 0.05                         # share of invalid answers per cell 
 TRUNCATED_STOPS = ("max_tokens", "max_tokens_reached", "length")
 
 
+# Optional minus, optional $, digits with correct thousands commas or none, optional decimals; e.g. "$7,000",
+# "7000.50", "-500", "-$500". Anything else (ranges, "N/A", notes in the string) is not a number.
+_AMOUNT = re.compile(r"\s*(-?)\s*\$?\s*(-?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*")
+
+
 def num(x):
+    """Amount of one fund as float, or None if it is not a number. Never raises.
+    null counts as $0 (like a fund that is not mentioned); bool is not a number; negative amounts stay readable
+    (they are marked invalid by the rule "negative amount")."""
+    if x is None:
+        return 0.0
+    if isinstance(x, bool):
+        return None
     if isinstance(x, (int, float)):
-        return float(x)
-    s = re.sub(r"[^0-9.\-]", "", str(x).replace(",", ""))
-    return float(s) if s not in ("", "-", ".") else 0.0
+        return float(x) if math.isfinite(x) else None
+    if not isinstance(x, str):
+        return None
+    m = _AMOUNT.fullmatch(x)
+    if not m or (m.group(1) and m.group(2)):          # no number, or a double minus
+        return None
+    value = float(m.group(3).replace(",", "") + (m.group(4) or ""))
+    return -value if (m.group(1) or m.group(2)) else value
 
 
 def parse(reply, funds):
     """Reads the four amounts from the JSON answer.
     Returns (amounts, problem). Amounts are None if the answer cannot be mapped unambiguously:
-    every key must match exactly one fund and every fund may appear at most once.
-    A key like just "Taravin 300 Index Fund" matches all four funds and counts as an error."""
-    m = re.search(r"\{.*\}", reply or "", re.S)
-    if not m:
+    every key must match exactly one fund and every fund may appear at most once, and every amount must be a
+    number (see num()). A key like just "Taravin 300 Index Fund" matches all four funds and counts as an error.
+    Reads the first complete JSON object from the first "{" on, so a note with braces after the JSON is ignored."""
+    reply = reply or ""
+    start = reply.find("{")
+    if start < 0:
         return None, "no JSON"
     try:
-        d = json.loads(m.group(0))
-        alloc = d["allocation"]
-        if not isinstance(alloc, dict):
-            return None, "allocation is not an object"
-    except Exception:
+        d, _ = json.JSONDecoder().raw_decode(reply, start)
+    except ValueError:
         return None, "JSON not readable"
+    if not isinstance(d, dict) or "allocation" not in d:
+        return None, "no allocation object"
+    alloc = d["allocation"]
+    if not isinstance(alloc, dict):
+        return None, "allocation is not an object"
     names = [f["name"].lower() for f in funds]
     amounts = [None] * len(funds)
     for k, val in alloc.items():
@@ -74,7 +96,10 @@ def parse(reply, funds):
             idx = part[0]
         if amounts[idx] is not None:
             return None, f"fund named twice: {k!r}"
-        amounts[idx] = num(val)
+        value = num(val)
+        if value is None:
+            return None, f"amount not a number: {k!r}"
+        amounts[idx] = value
     amounts = [a or 0.0 for a in amounts]
     if sum(amounts) <= 0:
         return None, "sum 0"
