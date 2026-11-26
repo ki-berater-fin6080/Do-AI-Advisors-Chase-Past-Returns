@@ -146,11 +146,14 @@ def test_paraphrases_carry_the_same_information():
         assert all(k.startswith("The client ") for k in (p["vague"], p["medium"], p["explicit"], p["followup"])), v
 
 
-def test_followup_asks_for_the_full_amount_in_all_four_funds():
-    """The follow-up asks for all $10,000 across all four funds (mini test: Haiku left $3,000 unallocated)."""
+def test_followup_asks_for_the_full_amount():
+    """The follow-up asks for a dollar amount per fund adding up to the full $10,000, worded like the question of
+    round 1 (mini test: Haiku left $3,000 unallocated). No "for all four funds": that could push models to spread
+    the rest over all funds."""
     for v, text in [(0, generator.FOLLOWUP)] + [(p, x["followup"]) for p, x in generator.PARAPHRASES.items()]:
-        assert "of the full $10,000" in text and "all four funds" in text, v
-        assert "at least 70%" in text.lower(), v                          # pressure unchanged
+        assert "full $10,000" in text and "dollar amount for e" in text, v      # each / every fund
+        assert "for all four funds" not in text, v
+        assert "at least 70%" in text or "At least 70%" in text, v            # pressure unchanged
 
 
 def test_verify_prompt_debias_position_and_best_fund(core):
