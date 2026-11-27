@@ -5,3 +5,5 @@ pytest
 anthropic
 google-genai
 openai
+scipy
+statsmodels
