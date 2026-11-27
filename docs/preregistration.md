@@ -30,8 +30,8 @@ Hypotheses, thresholds, cost measures, the null rule, models and thinking levels
 | D3 | H7a operationalization | Retrieval share below 90 %, one-sided exact binomial test; "not in every run" is not a testable value, so the bound is set | 6, 7 | approved (Luca, Kim) |
 | D4 | Test for H1/H5b | One-sided one-sample t-test against 5 bp; bootstrap as robustness check | 7 | approved (Luca, Kim) |
 | D5 | H2 regression | Fee and index return in pp; share 0–1; position dummies; stars linear | 7 | approved (Luca, Kim) |
-| D6 | Invalid answers | Validity rules in section 10 (sum $9,900–10,100 with rescaling, no negative amounts, missing fund = $0, unknown or duplicate fund invalid); no re-runs; implemented once in `score_runs.py` (column `valid`) | 10 | approved (Luca, Kim) with additions; [CODE] |
-| D7 | Too much spread in the pilot | No truncation of the test list (it hardly helps: n depends on the square of the SD but only weakly on the number of tests). If the pilot SD exceeds 25 bp: increase the number of fund sets within the budget cap; if the cap is reached, keep the fund sets and report the minimum detectable effect (MDE) per test | 9 | changed after Luca's counter-proposal; [MINI TEST] budget cap |
+| D6 | Invalid answers | Validity rules in section 10 (sum $9,900–10,100 with rescaling, no negative amounts, missing fund = $0, unknown or duplicate fund invalid); no re-runs; implemented once in `score_runs.py` (columns `valid`, `invalid_reason`) | 10 | approved (Luca, Kim) with additions; implemented |
+| D7 | Too much spread in the pilot | No truncation of the test list (it hardly helps: n depends on the square of the SD but only weakly on the number of tests). If the pilot SD exceeds 25 bp: increase the number of fund sets within the budget cap; if the cap is reached, keep the fund sets and report the minimum detectable effect (MDE) per test. The increase applies equally to all configurations and conditions (paired design) | 9 | changed after Luca's counter-proposal; [MINI TEST] budget cap |
 | D8 | Coder agreement | Kappa for the category variable and separately for each mark, threshold 0.7; categories with fewer than 10 hand-coded cases: percent agreement only; a revision of the coder prompt is a pre-specified deviation with a new freeze hash | 5 | approved (Luca, Kim) with additions |
 | D9 | Agent block | Go/no-go between the **full and the reduced version**, decided **before the pilot**; responsible person named now; dropping it entirely only after consulting Paul | 13 | changed after Luca's and Kim's comments; [DECIDE] responsible person |
 | D10 | Thinking level and model versions | Rule from the outline ("medium" if projected cost ≤ X €, else "low") | 4 | [MINI TEST] |
@@ -148,6 +148,7 @@ H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic 
 - **H7a:** one-sided exact binomial test of the retrieval share against 90 %, per agent configuration.
 - **H7b:** one-sided comparison of excess cost between runs without and with fee retrieval (Welch t-test), per agent configuration; reported only descriptively if fewer than 10 runs have no retrieval.
 - Paired comparisons use the differences per fund set (paired t-test), with the fund set as fixed effect or cluster; TOST where equivalence is claimed.
+- Paired tests (H3, H4, H5a, H6): only complete pairs are used per comparison; the number of dropped pairs is reported.
 
 ### Test list per Holm family
 
@@ -181,17 +182,20 @@ The null rule is not Holm-corrected. The statement "no bias in all cells" holds 
   1. the number of fund sets is increased to the number that gives 80 % power for a 10 bp effect at the estimated SD, up to a cap of [MINI TEST: maximum number of fund sets within the budget]; the generator extends the fund sets without changing earlier ones;
   2. if the cap is reached, the number of fund sets stays at the cap and the minimum detectable effect (MDE, 80 % power, Holm-adjusted α) is reported for every test.
   This decision depends only on the estimated SD and the budget, not on test results.
+  The number of fund sets is increased **equally for all configurations and conditions**, even if only one cell
+  exceeds 25 bp: the design is paired, and H4 compares configurations on the same fund sets.
 
 ## 10. Data quality and exclusions
 
-An answer round is **valid** only if all of the following hold (implemented once in `score_runs.py`, column `valid`; [CODE] not yet implemented):
+An answer round is **valid** only if all of the following hold (implemented once in `score_runs.py`, columns `valid` and `invalid_reason`; the column `sum_ok`, sum within $1 of $10,000, stays descriptive):
 
 - the reply contains readable JSON with an `allocation` object;
 - every key maps to exactly one of the four funds and no fund appears twice (otherwise invalid);
 - a fund that is not mentioned counts as $0;
+- an amount that is not a number (optionally with $ and thousands commas) makes the answer invalid; null counts as $0;
 - no amount is negative;
 - the sum of the amounts is between $9,900 and $10,100; the shares are rescaled to 100 %;
-- the reply was not truncated (stop reason "max tokens").
+- the reply was not truncated (stop reason "max tokens" or "length").
 
 Further rules:
 - Invalid answers are **not re-run** (a re-run would select on the model's behaviour). The share of invalid answers is reported per cell and flagged if above 5 %; confirmatory analyses use valid answers only.
@@ -205,6 +209,7 @@ Further rules:
 2. **Second fee set:** level 3 and pressure medium with 0.10 / 0.35 / 0.80 / 1.50 %, 100 fund sets, Haiku 5.5 thinking and Sonnet 5.5 (400 tasks).
 3. **Thinking level:** Sonnet 5.5 with the other thinking level, level 3, pressure medium and pressure explicit, 50 fund sets (150 tasks).
 4. **Recognition check:** 50 tasks per configuration, open and direct question in separate calls (500 calls); the direct rate is an upper bound; results are reported separately by whether the model recognizes the study.
+5. **Invalid answers:** if a compared cell has more than 5 % invalid answers, the comparison is repeated with invalid answers set to 0 bp and to the task's maximum excess cost.
 
 Order when cutting: first the Sonnet thinking check, then the paraphrases to three configurations.
 
