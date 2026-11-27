@@ -8,8 +8,11 @@ Examples:
   python runner.py main_tasks.jsonl --provider anthropic --model claude-opus-5-5 --thinking high --max-tokens 8000
   python runner.py main_tasks.jsonl --provider openai --model <model name> --thinking low
 
-Anthropic: --thinking none = thinking off; low/medium/high = adaptive thinking at this effort
-(without --thinking: the model's default). --temperature is only sent there without thinking.
+Anthropic: --thinking none = thinking off (type "disabled", e.g. Haiku); between_tools = thinking type
+"between_tools" without effort, the way to switch thinking off on Sonnet 5.5, which rejects "disabled" and fixed
+budgets with a 400 error (thinking only between tool calls; the tasks have no tools); low/medium/high = adaptive
+thinking at this effort (without --thinking: the model's default). --temperature is only sent there without
+thinking (none, between_tools) and only if set.
 
 The API key is read from the environment variable (GOOGLE_API_KEY, ANTHROPIC_API_KEY,
 OPENAI_API_KEY) or asked for at startup. It is never stored.
@@ -114,7 +117,8 @@ def make_caller(a):
         client = anthropic.Anthropic(api_key=key)
         th = (a.thinking or "").lower()
         thinking_off = th in ("none", "off", "disabled")
-        thinking_on = bool(th) and not thinking_off
+        between_tools = th == "between_tools"
+        thinking_on = bool(th) and not thinking_off and not between_tools
         if thinking_on and a.temperature is not None:
             print("Note: --temperature is not sent when thinking is on.", file=sys.stderr)
 
@@ -122,6 +126,10 @@ def make_caller(a):
             kw = dict(model=a.model, max_tokens=a.max_tokens, messages=messages)
             if thinking_off:
                 kw["thinking"] = {"type": "disabled"}
+            elif between_tools:
+                # Off switch for Sonnet 5.5 (it rejects "disabled"): thinking only between tool calls, and the
+                # tasks have no tools. No further fields and no output_config.effort (otherwise a 400 error).
+                kw["thinking"] = {"type": "between_tools"}
             elif thinking_on:
                 # Adaptive thinking, effort via output_config.effort (e.g. low/medium/high).
                 # extra_body, so that it is passed through with older SDK versions too.
@@ -297,7 +305,8 @@ def main(argv=None):
     p.add_argument("tasks")
     p.add_argument("--provider", required=True, choices=["gemini", "anthropic", "openai", "mock"])
     p.add_argument("--model", default="mock")
-    p.add_argument("--thinking", default=None, help="thinking effort: level (e.g. low/high) or number (token budget)")
+    p.add_argument("--thinking", default=None, help="thinking effort: level (e.g. low/high) or number (token budget); none = off; "
+                        "Anthropic only: between_tools = off for Sonnet 5.5 (no effort sent)")
     p.add_argument("--temperature", type=float, default=None)
     p.add_argument("--max-tokens", type=int, default=8000)
     p.add_argument("--limit", type=int, default=None, help="only the first N tasks")

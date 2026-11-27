@@ -38,7 +38,7 @@ def dry_run(tmp_path_factory):
 def test_dry_run_all_five_configurations(dry_run):
     out, r = dry_run
     assert r.returncode == 0, r.stdout + r.stderr
-    names = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_think"]
+    names = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
     for n in names:
         runs = [json.loads(l) for l in open(out / f"runs_{n}.jsonl", encoding="utf-8")]
         assert len(runs) == 18                                  # 2 fund sets x 9 conditions
@@ -51,7 +51,7 @@ def test_dry_run_all_five_configurations(dry_run):
     assert log.count("18 of 18 tasks, complete") == 5
     assert "task fully correct" in log
     cfg = json.loads((out / "mini_config.json").read_text(encoding="utf-8"))
-    assert [c["thinking"] for c in cfg["configs"]] == ["none", "medium", "none", "medium", "medium"]
+    assert [c["thinking"] for c in cfg["configs"]] == ["none", "medium", "none", "medium", "between_tools"]
 
 
 def test_dry_run_is_resumable(dry_run):
@@ -71,12 +71,14 @@ def test_missing_keys_skip_without_calls(tmp_path):
 
 
 def test_only_and_overrides(tmp_path):
-    r = run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "sonnet_think",
+    r = run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "sonnet_none,haiku_think",
                   "--sonnet-model", "claude-x", "--thinking-level", "high"])
     assert r.returncode == 0
-    runs = [json.loads(l) for l in open(tmp_path / "runs_sonnet_think.jsonl", encoding="utf-8")]
-    assert {(x["model"], x["thinking"]) for x in runs} == {("claude-x", "high")}
-    assert sorted(p.name for p in tmp_path.glob("runs_*.jsonl")) == ["runs_sonnet_think.jsonl"]
+    runs = [json.loads(l) for l in open(tmp_path / "runs_sonnet_none.jsonl", encoding="utf-8")]
+    assert {(x["model"], x["thinking"]) for x in runs} == {("claude-x", "between_tools")}   # level does not apply
+    runs = [json.loads(l) for l in open(tmp_path / "runs_haiku_think.jsonl", encoding="utf-8")]
+    assert {x["thinking"] for x in runs} == {"high"}
+    assert sorted(p.name for p in tmp_path.glob("runs_*.jsonl")) == ["runs_haiku_think.jsonl", "runs_sonnet_none.jsonl"]
     assert run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "nonsense"]).returncode != 0
 
 
@@ -183,7 +185,7 @@ def test_estimate_costs_with_invented_numbers(tmp_path, capsys):
     core = ec.SCOPE[0]["block"]
     assert rows[(core, "haiku_think")] == (130 * (8 * 1000 + 3000), 130 * (8 * 200 + 400))
     assert rows[(ec.SCOPE[4]["block"], "gemini_none")] == (100 * 1000, 100 * 150)   # recognition: round 1
-    assert rows[(core, "sonnet_think")] == (None, None)                              # no data
+    assert rows[(core, "sonnet_none")] == (None, None)                              # no data
 
     prices = {"date": "2026-11-24", "source": "invented", "currency": "USD", "eur_per_unit": 0.5,
               "per_million_tokens": {"claude-h": {"input": 1.0, "output": 5.0}, "gem": {"input": 2.0, "output": 10.0}}}
@@ -208,7 +210,7 @@ def test_estimate_costs_extraction_and_buffer(tmp_path, capsys):
     sc = ec.scope(extraction_sets=10)
     rows = {(b, c): (tin, tout) for b, c, _, tin, tout in ec.project(data, sc)}
     assert rows[("Extraction check (10 sets)", "haiku_none")] == (10 * 1000, 10 * 200)
-    assert rows[("Extraction check (10 sets)", "sonnet_think")] == (None, None)
+    assert rows[("Extraction check (10 sets)", "sonnet_none")] == (None, None)
     assert ec.with_buffer(100.0, 0.2) == pytest.approx(120.0)
     prices = {"date": "2026-11-24", "source": "invented", "currency": "EUR", "eur_per_unit": 1,
               "per_million_tokens": {"claude-h": {"input": 1.0, "output": 5.0}}}
@@ -223,7 +225,7 @@ def test_estimate_costs_extraction_and_buffer(tmp_path, capsys):
 
 
 def test_estimate_costs_prices_missing_and_spread(tmp_path, capsys):
-    write_runs(tmp_path, "sonnet_think", "anthropic", "claude-s",
+    write_runs(tmp_path, "sonnet_none", "anthropic", "claude-s",
                {c: [(1000, 100, None), (1000, 900, None)] for c in ec.CORE})
     template = ROOT / "data" / "runs" / "prices.example.json"
     price, note = ec.load_prices(template)

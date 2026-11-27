@@ -424,7 +424,9 @@ The reasonings for `level3_no_goal`, `variant_no_1y` and `pressure_vague` name N
 ## Open
 
 - **sonnet_think.** Done: medium (Stages 4 and 5) and high (Stage 6), with the thinking tokens recorded in Stages 5 and 6.
-- **Sonnet in H4.** Team decision before the freeze. With medium Sonnet does not think at all, and with high it thinks in 3 of 20 answer rounds. Options:
+- **Sonnet in H4: decided (Variant 1, preregistration C13; Luca, Jannek, Kim).** "Sonnet with thinking" is replaced by "Sonnet without thinking" (`sonnet_none`, thinking type `between_tools`, no effort). The third H4 test is Haiku without thinking -> Sonnet without thinking (model size only). Still five configurations, core family 23 tests.
+- **Mini test sonnet_none (between_tools): request accepted, thinking tokens 0.** Open: not yet run against the API (so far only `--provider mock`).
+- Earlier state of the Sonnet question, before the decision. With medium Sonnet does not think at all, and with high it thinks in 3 of 20 answer rounds. Options:
   - (a) Use Sonnet with thinking `high`.
   - (b) Keep `medium` and word the third H4 step as "Haiku with thinking -> Sonnet (thinking available, adaptive)", reporting the actual thinking tokens per configuration.
   - (c) Drop Sonnet from H4.

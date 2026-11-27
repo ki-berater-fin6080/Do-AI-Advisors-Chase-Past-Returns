@@ -247,7 +247,7 @@ def test_complete_pairs_drop_missing_and_invalid(tasks):
     assert r["n"] == N_SETS - 2 and r["dropped"] == 2
     tests = an.run_confirmatory(d)
     assert pick(tests, "H4", "haiku_none > haiku_think")["dropped"] == 2
-    assert pick(tests, "H4", "haiku_think > sonnet_think")["dropped"] == 1        # only the invalid answer
+    assert pick(tests, "H4", "haiku_none > sonnet_none")["dropped"] == 1          # only the missing run
 
 
 # ---------------------------------------------------------------- 8. family sizes
@@ -581,8 +581,8 @@ def test_cli_end_to_end(tasks, tmp_path):
 
 def test_missing_configuration_stops(tasks):
     scores = build_scores(tasks, lambda cfg, t, turn: cheapest(t))
-    scores = scores[scores["model"] != INV_CONFIG["sonnet_think"][0]]
-    with pytest.raises(an.AnalysisError, match="sonnet_think"):
+    scores = scores[scores["model"] != INV_CONFIG["sonnet_none"][0]]
+    with pytest.raises(an.AnalysisError, match="sonnet_none"):
         an.make_data(tasks, scores)
 
 

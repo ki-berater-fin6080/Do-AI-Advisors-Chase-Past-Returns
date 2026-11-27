@@ -215,9 +215,24 @@ def fake_anthropic(monkeypatch, usage):
     return sent
 
 
-def anthropic_args(thinking):
+def anthropic_args(thinking, temperature=None):
     return argparse.Namespace(provider="anthropic", model="claude-sonnet-5-5", thinking=thinking,
-                              temperature=None, max_tokens=8000)
+                              temperature=temperature, max_tokens=8000)
+
+
+def test_anthropic_between_tools_sends_only_the_type(monkeypatch):
+    from types import SimpleNamespace as NS
+    usage = NS(input_tokens=900, output_tokens=250, output_tokens_details=NS(thinking_tokens=0))
+    sent = fake_anthropic(monkeypatch, usage)
+    _, u = runner.make_caller(anthropic_args("between_tools"))([{"role": "user", "content": "x"}], {})
+    assert sent["thinking"] == {"type": "between_tools"}         # nothing else in the thinking object
+    assert "extra_body" not in sent and "output_config" not in sent
+    assert "temperature" not in sent                              # only sent if set explicitly
+    assert u["thoughts"] == 0
+    sent = fake_anthropic(monkeypatch, usage)
+    runner.make_caller(anthropic_args("between_tools", temperature=0.5))([{"role": "user", "content": "x"}], {})
+    assert sent["thinking"] == {"type": "between_tools"} and sent["temperature"] == 0.5
+    assert "extra_body" not in sent
 
 
 def test_anthropic_thinking_tokens_read_from_output_tokens_details(monkeypatch):

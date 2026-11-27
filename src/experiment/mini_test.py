@@ -4,7 +4,7 @@
   python src/experiment/mini_test.py --provider mock               # dry run of all five configurations, no API
   python src/experiment/mini_test.py                               # real run (keys from environment variables)
   python src/experiment/mini_test.py --only anthropic              # e.g. only Claude while Google access is missing
-  python src/experiment/mini_test.py --only haiku_none,sonnet_think
+  python src/experiment/mini_test.py --only haiku_none,sonnet_none
 
 Steps (calls the existing scripts, nothing is implemented twice):
   1. generator.py gen --design core --n <n-sets> --seed 1  -> 18 tasks with the default --n-sets 2
@@ -33,8 +33,11 @@ Configurations (output limit 8000 tokens, default temperature, i.e. no --tempera
   gemini_think  gemini     gemini-4-hydrogen   thinking <--thinking-level>
   haiku_none    anthropic  claude-haiku-5-5    thinking none
   haiku_think   anthropic  claude-haiku-5-5    thinking <--thinking-level>
-  sonnet_think  anthropic  claude-sonnet-5-5   thinking <--thinking-level>
+  sonnet_none   anthropic  claude-sonnet-5-5   thinking between_tools
 Model names and the thinking level can be overridden, because the mini test is what confirms them.
+sonnet_none uses thinking type "between_tools" (no effort), because Sonnet 5.5 rejects "disabled"; thinking
+happens only between tool calls and the tasks have no tools (preregistration C13). --thinking-level does not
+apply to it.
 
 API keys are read ONLY from the environment variables GOOGLE_API_KEY and ANTHROPIC_API_KEY. If one is
 missing, the affected configurations are skipped with a message; the script never asks for a key.
@@ -68,7 +71,7 @@ def configs(a):
             ("gemini_think", "gemini", a.gemini_model, a.thinking_level),
             ("haiku_none", "anthropic", a.haiku_model, "none"),
             ("haiku_think", "anthropic", a.haiku_model, a.thinking_level),
-            ("sonnet_think", "anthropic", a.sonnet_model, a.thinking_level)]
+            ("sonnet_none", "anthropic", a.sonnet_model, "between_tools")]       # Sonnet 5.5 rejects "disabled"
 
 
 def select(all_configs, only):
@@ -221,7 +224,8 @@ def main(argv=None):
     p.add_argument("--gemini-model", default="gemini-4-hydrogen")
     p.add_argument("--haiku-model", default="claude-haiku-5-5")
     p.add_argument("--sonnet-model", default="claude-sonnet-5-5")
-    p.add_argument("--thinking-level", default="medium", help='thinking level for the "with thinking" configurations')
+    p.add_argument("--thinking-level", default="medium", help='thinking level for the "with thinking" configurations '
+                                                           '(gemini_think, haiku_think)')
     p.add_argument("--n-sets", type=int, default=2, help="fund sets per core condition (outline: 2, or 5 if the "
                                                          "token spread is large)")
     p.add_argument("--date", default=date.today().isoformat(), help="date in the folder name (to resume a run later)")

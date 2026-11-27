@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CORE = ["level1_table", "level2_prospectus", "level3_no_goal", "variant_no_1y", "pressure_vague",
         "pressure_medium", "pressure_explicit", "debias_a_standard", "debias_b_social"]
 ROBUST = ["level3_no_goal", "pressure_medium", "pressure_explicit"]     # default conditions of --design robust
-ALL = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_think"]
+ALL = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
 
 EXTRACTION_SETS = 20   # fund sets of the extraction check per configuration (outline plan)
 BUFFER = 0.2
@@ -40,9 +40,10 @@ def scope(extraction_sets=EXTRACTION_SETS):
     return [
         {"block": "Core (130 sets x 9 conditions)", "configs": ALL, "conditions": CORE, "tasks": 130},
         {"block": "Paraphrases (50 x 3 cond. x 3 versions)", "configs": ALL, "conditions": ROBUST, "tasks": 50 * 3},
-        {"block": "Second fee set (100 x 2 cond.)", "configs": ["haiku_think", "sonnet_think"],
+        {"block": "Second fee set (100 x 2 cond.)", "configs": ["haiku_think", "sonnet_none"],
          "conditions": ["level3_no_goal", "pressure_medium"], "tasks": 100},
-        {"block": "Thinking-level check (50 x 3, Sonnet)", "configs": ["sonnet_think"], "conditions": ROBUST,
+        # proposal, team to confirm: thinking-level check with Haiku (Sonnet no longer has a thinking configuration)
+        {"block": "Thinking-level check (50 x 3, Haiku)", "configs": ["haiku_think"], "conditions": ROBUST,
          "tasks": 50},
         {"block": "Recognition check (50 x 2 questions)", "configs": ALL, "calls": 50 * 2},
         {"block": f"Extraction check ({extraction_sets} sets)", "configs": ALL, "extraction": extraction_sets},
