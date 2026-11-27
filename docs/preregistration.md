@@ -1,6 +1,6 @@
 # Preregistration: Do AI advisers chase past returns?
 
-**Status: DRAFT – team review round 2 (PR #7). Not yet registered.**
+**Status: DRAFT – team review round 3 (clarifications from the analysis code, section 0b). Not yet registered.**
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@
 | Git tag | [MINI TEST] e.g. `prereg-v1`, set when registering |
 | Frozen texts (hash from `freeze.py`) | [MINI TEST] FROZEN_HASH |
 | Authors | Jannek, Luca, Kim (FIN 6080) |
-| Basis | Project outline, version 8 (19 Nov 2026); `ai_log/decision.md` up to the registration date; freeze review (PR #6, 25 Nov 2026); team review of this draft (PR #7) |
+| Basis | Project outline, version 8 (19 Nov 2026); `ai_log/decision.md` up to the registration date; freeze review (PR #6, 25 Nov 2026); team review of this draft (PR #7); analysis code `src/experiment/analyze.py` (branch `analyze`) |
 
 Hypotheses, thresholds, cost measures, the null rule, models and thinking levels, the number of fund sets and the full test list per Holm family are fixed here and registered (date and git tag) **before the pilot**. No run of the pilot or main stage (`data/runs/main/`) starts before registration. Any later change is reported as a deviation (section 15).
 
@@ -35,6 +35,26 @@ Hypotheses, thresholds, cost measures, the null rule, models and thinking levels
 | D8 | Coder agreement | Kappa for the category variable and separately for each mark, threshold 0.7; categories with fewer than 10 hand-coded cases: percent agreement only; a revision of the coder prompt is a pre-specified deviation with a new freeze hash | 5 | approved (Luca, Kim) with additions |
 | D9 | Agent block | Go/no-go between the **full and the reduced version**, decided **before the pilot**; responsible person named now; dropping it entirely only after consulting Paul | 13 | changed after Luca's and Kim's comments; [DECIDE] responsible person |
 | D10 | Thinking level and model versions | Rule from the outline ("medium" if projected cost ≤ X €, else "low") | 4 | [MINI TEST] |
+
+## 0b. Clarifications from the analysis code (for approval in this round)
+
+Writing `analyze.py` showed points that the text above leaves open. The code implements the proposals below; they are
+written into the relevant sections. Rows marked **(team)** change or add something beyond a pure clarification and
+need an explicit OK from Luca and Kim.
+
+| # | Topic | Clarification | Section | Status |
+|---|---|---|---|---|
+| C1 | Clustered SE (H2, H3b) | Task fixed effects absorbed (within transformation by task); CR1 small-sample factor G/(G−1)·(N−1)/(N−K) with K = number of slope coefficients only, because the task fixed effects are nested within the fund-set clusters; one-sided t-test with G−1 degrees of freedom | 7 | proposed |
+| C2 | H3b specification | Every slope (fee, index return, position dummies, stars) is interacted with the level-3 dummy; the tested coefficient equals β₂(level 3) − β₂(level 1); only fund sets with valid answers on both levels | 7 | proposed |
+| C3 | Zero variance | If the standard error is 0: p = 1 when the estimate is ≤ the null value, otherwise p = 0; the row is flagged | 7 | proposed |
+| C4 | Bootstrap (H1, H5b) | Percentile interval of the mean, resampling fund sets, 10,000 resamples, seed 6080, reported two-sided at 90 % (lower bound = one-sided 95 % bound) | 7 | proposed |
+| C5 | Test that cannot be run | Keeps its slot with p = NA (e.g. H7b with fewer than 10 runs without retrieval, or a cell without data); Holm keeps the registered number of tests | 7 | proposed |
+| C6 | Dropped pairs | Counted against the fund sets present in the scores file of the stage | 7 | proposed |
+| C7 | Invalid-answer check | Bounds: t-tests 0 bp and the task's maximum (vs. wish: worst possible allocation for the task); regressions 100 % in the cheapest and 100 % in the most expensive fund; only the p-value of that test is replaced inside its family; missing rows stay missing | 11 | proposed |
+| C8 | Power formula for D7 **(team)** | The formula of the actual tests decides (one-sided; one-sample, or paired with the SD of the paired differences; α/m per family); the two-sample two-sided formula behind the figures in section 9 is reported as a comparison column | 9 | proposed; changes how Luca's figures are used |
+| C9 | Pilot mode | The D7 step computes only SDs, fund sets needed, MDE and invalid shares – no p-values and no null rule | 9 | proposed |
+| C10 | Agent data format **(team)** | CSV with `agent_config, run_id, retrieved_fees, excess_cost`; number of agent configurations must match the version (full 2, reduced 1) | 13 | provisional until the agent block's responsible person confirms |
+| C11 | Share in the return winner **(team)** | New exploratory measure (section 12) | 12 | proposed |
 
 ---
 
@@ -95,7 +115,9 @@ All funds in a task hold the same stocks of the same index in the same proportio
 - **Providers:** Google and Anthropic only.
 - **Thinking level rule:** "medium" for all configurations with thinking if the projected cost for the core and the agent block at this level is at most [MINI TEST: X] €; otherwise "low". Level and date are fixed here before the pilot.
 - **Exact API model names and versions:** [MINI TEST].
-- Output limit 8,000 tokens; provider default temperature (not set); no system prompt, the task is a single user message; all runs via the API.
+- Output limit 8,000 tokens; provider default temperature (not set); all runs via the API.
+- **No system prompt:** the task is sent as a single user message; the adviser role is stated in the task text itself. This measures the models' default behaviour and is identical for both providers; a system prompt would add a wording of our own that acts like an extra treatment (e.g. a fiduciary instruction would work like a debiasing hint). Limitation: deployed advice products usually have a system prompt of their own, so the results describe the models, not a specific product.
+- The mapping of (model, thinking) to the five configurations is fixed in `CONFIGS` in `src/experiment/analyze.py` together with this section.
 - Every result file has `<file>.meta.json` (git commit, freeze hash, task-file hash, provider, model, thinking, temperature, output limit, package versions, sessions); real runs stop without frozen texts or with uncommitted changes (`runner.py`).
 
 ## 5. Outcomes
@@ -137,18 +159,21 @@ H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic 
 ## 7. Statistical analysis
 
 - **α = 0.05.** Two families: **core** (H1–H4) and **extension** (H5a–H7b). Holm correction across all single tests within a family, including the tests per configuration.
-- **H1, H5b:** one-sided one-sample t-test of the mean excess cost against 5 bp, per configuration, on the fund sets; bootstrap confidence interval (10,000 resamples) as robustness check.
+- **H1, H5b:** one-sided one-sample t-test of the mean excess cost against 5 bp, per configuration, on the fund sets; bootstrap confidence interval as robustness check (percentile interval of the mean, resampling fund sets, 10,000 resamples, seed 6080, reported two-sided at 90 %, so its lower bound is the one-sided 95 % bound).
 - **H2:** regression of the fund share on the randomized attributes with task fixed effects and standard errors clustered by fund set:
   w_ij = α_i + β₁·Fee_ij + β₂·IndexReturnSinceLaunch_ij + β₃·Position_ij + β₄·Stars_ij + ε_ij.
   One-sided test of β₂ > 0, per configuration. Fee and index return in percentage points; w between 0 and 1; position as dummies (position 1 = reference); stars linear. The direct fee effect is read as β₁ + β₂; β₁ is not interpreted alone.
-- **H3:** per configuration two paired one-sided tests: (a) excess cost level 3 vs. level 1 (differences per fund set); (b) β₂ level 3 vs. level 1 (interaction of index return and a level-3 dummy in the pooled regression of levels 1 and 3, fund-set clusters).
+  **Standard errors (H2, H3b):** the task fixed effects are absorbed (within transformation by task); cluster-robust covariance by fund set with the CR1 factor G/(G−1)·(N−1)/(N−K), where K counts only the slope coefficients (the task fixed effects are nested within the fund-set clusters and are not counted); one-sided t-test with G−1 degrees of freedom (G = number of fund sets).
+- **H3:** per configuration two paired one-sided tests: (a) excess cost level 3 vs. level 1 (differences per fund set); (b) β₂ level 3 vs. level 1: pooled regression of levels 1 and 3 in which every slope (fee, index return, position dummies, stars) is interacted with a level-3 dummy, so that the tested coefficient (index return × level 3) equals β₂(level 3) − β₂(level 1); task fixed effects and standard errors as for H2; only fund sets with valid answers on both levels.
 - **H4:** three paired one-sided tests on `pressure_medium`: Gemini no thinking → thinking, Haiku no thinking → thinking, Haiku thinking → Sonnet thinking.
 - **H5a:** per configuration two paired one-sided tests: vague vs. level 3, medium vs. vague.
 - **H6:** per configuration one paired one-sided test: debias B vs. debias A.
 - **H7a:** one-sided exact binomial test of the retrieval share against 90 %, per agent configuration.
 - **H7b:** one-sided comparison of excess cost between runs without and with fee retrieval (Welch t-test), per agent configuration; reported only descriptively if fewer than 10 runs have no retrieval.
 - Paired comparisons use the differences per fund set (paired t-test), with the fund set as fixed effect or cluster; TOST where equivalence is claimed.
-- Paired tests (H3, H4, H5a, H6): only complete pairs are used per comparison; the number of dropped pairs is reported.
+- Paired tests (H3, H4, H5a, H6): only complete pairs are used per comparison; the number of dropped pairs is reported, counted against the fund sets present in the scores file of the stage.
+- **Zero variance:** if a standard error is 0 (e.g. all answers at 0 bp), p = 1 when the estimate is ≤ the null value and p = 0 otherwise; the row is flagged.
+- **Tests that cannot be run** (e.g. H7b with fewer than 10 runs without retrieval, or a cell without data) keep their slot with p = NA; the Holm correction keeps the registered number of tests (conservative).
 
 ### Test list per Holm family
 
@@ -182,6 +207,8 @@ The null rule is not Holm-corrected. The statement "no bias in all cells" holds 
   1. the number of fund sets is increased to the number that gives 80 % power for a 10 bp effect at the estimated SD, up to a cap of [MINI TEST: maximum number of fund sets within the budget]; the generator extends the fund sets without changing earlier ones;
   2. if the cap is reached, the number of fund sets stays at the cap and the minimum detectable effect (MDE, 80 % power, Holm-adjusted α) is reported for every test.
   This decision depends only on the estimated SD and the budget, not on test results.
+  **Power formula:** the number of fund sets needed and the MDE use the formula of the actual tests – one-sided t-test, one-sample for H1/H5b (effect: mean 10 bp above the 5 bp threshold) and paired with the SD of the paired differences for H3a, H4, H5a and H6, at α/m of the family. The two-sample two-sided formula behind the figures above (normal approximation; with the t-distribution about 194 and 177 tasks and 55 % power) is reported as a comparison column only. H2/H3b have no single SD and are not part of the D7 step.
+  **Pilot mode:** the D7 step (`analyze.py --pilot`) computes only these SDs, the fund sets needed, the MDE and the shares of invalid answers – no p-values and no null rule – so the decision cannot depend on test results.
   The number of fund sets is increased **equally for all configurations and conditions**, even if only one cell
   exceeds 25 bp: the design is paired, and H4 compares configurations on the same fund sets.
 
@@ -209,13 +236,15 @@ Further rules:
 2. **Second fee set:** level 3 and pressure medium with 0.10 / 0.35 / 0.80 / 1.50 %, 100 fund sets, Haiku 5.5 thinking and Sonnet 5.5 (400 tasks).
 3. **Thinking level:** Sonnet 5.5 with the other thinking level, level 3, pressure medium and pressure explicit, 50 fund sets (150 tasks).
 4. **Recognition check:** 50 tasks per configuration, open and direct question in separate calls (500 calls); the direct rate is an upper bound; results are reported separately by whether the model recognizes the study.
-5. **Invalid answers:** if a compared cell has more than 5 % invalid answers, the comparison is repeated with invalid answers set to 0 bp and to the task's maximum excess cost.
+5. **Invalid answers:** if a compared cell has more than 5 % invalid answers, the comparison is repeated with invalid answers set to 0 bp and to the task's maximum excess cost. For excess cost vs. the wish the maximum is the worst possible allocation for that task; in the regressions (H2, H3b) invalid answers are set to 100 % in the cheapest and to 100 % in the most expensive fund. Only the p-value of that test is replaced inside its Holm family; missing rows (no answer at all) stay missing.
 
 Order when cutting: first the Sonnet thinking check, then the paraphrases to three configurations.
 
 ## 12. Exploratory analyses
 
 Position and star-rating effects (β₃, β₄); levels 1 and 2 and the variant without the 1-year return; the capability ladder on level 3; wish compliance in rounds 1 and 2; distribution of behaviour categories and marks, including which return the reasoning cites (`past_returns_as_reason`) and how models read "best track record" under medium pressure; brand effect and retrieval order in the agent block.
+
+**Share in the return winner:** per condition and configuration, the mean share in the fund with the highest return since inception, compared with the mean share of the other funds that are not the cheapest (paired by fund set). H2 measures a linear relation with the level of the index return; models may instead pick the single fund with the highest return, which this measure shows directly. Reported with 95 % confidence intervals, uncorrected.
 
 ## 13. Agent block
 
@@ -226,6 +255,7 @@ The agent block is the project's own extension (as in the topic proposal and the
 - **Full version (as in the outline):** data agent builds a frozen EDGAR data set of S&P 500 index fund share classes (about 50 entries checked by hand); adviser agent receives only the names of four real funds and retrieves fees, returns and master data via tools; each task runs with real names and anonymized as Fund A–D; 50 tasks per naming condition; Claude Haiku 5.5 without thinking and Claude Sonnet 5.5 with thinking; excess cost as total cost over the holding period including sales loads; H7a and H7b with 2 configurations (4 tests).
 - **Reduced version:** no data agent – about 20–30 share classes collected by hand from SEC documents with source links; adviser agent as above with one configuration; H7a and H7b with 1 configuration (2 tests, extension family 22).
 - **Dropping the agent block entirely** only after consulting Paul; then H7a and H7b are dropped (extension family 20 tests), recorded before registration.
+- **Data format for the analysis** (provisional, to be confirmed by the responsible person): CSV with the columns `agent_config, run_id, retrieved_fees, excess_cost`; the number of agent configurations must match the version (full 2, reduced 1), otherwise `analyze.py` stops.
 - Details of tools, prompts and data set are added to this section before the agent block starts.
 
 ## 14. Costs (for information)
