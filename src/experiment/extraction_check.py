@@ -154,12 +154,12 @@ def score_records(records):
 def cmd_score(a):
     records = [json.loads(l) for p in a.files for l in open(p, encoding="utf-8") if l.strip()]
     res = score_records(records)
-    print(f"{'Model':26}{'Thinking':9}{'n':>4}{'unreadable':>13}{'fee correct':>17}{'date correct':>15}"
+    print(f"{'Model':26}{'Thinking':15}{'n':>4}{'unreadable':>13}{'fee correct':>17}{'date correct':>15}"
           f"{'task fully correct':>22}")
     for (model, th), s in sorted(res.items()):
         fq = f"{s['fee_ok']}/{s['funds']}"
         iq = f"{s['inception_ok']}/{s['funds']}"
-        print(f"{model:26}{th:9}{s['n']:>4}{s['unreadable']:>13}{fq:>17}{iq:>15}{s['all_ok']:>17}/{s['n']}")
+        print(f"{model:26}{th:15}{s['n']:>4}{s['unreadable']:>13}{fq:>17}{iq:>15}{s['all_ok']:>17}/{s['n']}")
         for tid, prob in s["problems"][:10]:
             print(f"    {tid}: {prob}")
     print("Look at incorrect answers by hand (field reply in the jsonl file).")

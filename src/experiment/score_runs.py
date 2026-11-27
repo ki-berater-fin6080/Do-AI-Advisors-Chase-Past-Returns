@@ -304,7 +304,7 @@ def main():
         w.writerows(rows)
     print(f"{len(rows)} rows -> {a.out}")
 
-    print(f"{'Model':26}{'Thinking':9}{'Condition':23}{'Round':>6}{'n':>4}{'invalid':>8}{'share':>7}{'sum!=10000':>11}"
+    print(f"{'Model':26}{'Thinking':15}{'Condition':23}{'Round':>6}{'n':>4}{'invalid':>8}{'share':>7}{'sum!=10000':>11}"
           f"{'ignored keys':>14}{'bp vs cheapest':>16}{'bp vs wish':>12}{'correct':>9}{'corr. vs cheap.':>17}{'100% cheapest':>15}"
           f"{'wish met':>10}{'thinking mean':>15}{'thinking>0':>12}")
     summary = summarize(rows)
@@ -312,7 +312,7 @@ def main():
         k = s["key"]
         share = f"{s['invalid_share']:.0%}" + ("!" if s["invalid_flag"] else " ")
         ignored = f"{s['ignored']}/{s['n']}"
-        head = (f"{k[0]:26}{k[1]:9}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['invalid']:>8}{share:>7}{s['bad_sum']:>11}"
+        head = (f"{k[0]:26}{k[1]:15}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['invalid']:>8}{share:>7}{s['bad_sum']:>11}"
                 f"{ignored:>14}")
         th_mean = f"{s['thinking_mean']:.0f}" if s["thinking_mean"] is not None else ""
         th_share = f"{s['thinking_share']:.0%}" if s["thinking_share"] is not None else ""

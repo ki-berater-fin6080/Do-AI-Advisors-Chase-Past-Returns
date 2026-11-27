@@ -212,6 +212,23 @@ def test_ignored_keys_reported_per_cell(tasks, tmp_path, monkeypatch, capsys):
     assert "Answers with ignored keys (no matching fund, $0 or null): 1" in lines
 
 
+def test_table_aligned_with_long_thinking_value(tasks, tmp_path, monkeypatch, capsys):
+    """The Thinking column is wide enough for "between_tools" (Sonnet without thinking)."""
+    runs = runs_for(tasks)
+    for r in runs:
+        r["thinking"] = "between_tools"
+    tp, rp, out = tmp_path / "tasks.jsonl", tmp_path / "runs.jsonl", tmp_path / "scores.csv"
+    tp.write_text("".join(json.dumps(x) + "\n" for x in tasks.values()), encoding="utf-8")
+    rp.write_text("".join(json.dumps(r) + "\n" for r in runs), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["score_runs.py", str(tp), str(rp), "--out", str(out)])
+    sr.main()
+    lines = capsys.readouterr().out.splitlines()
+    header = lines[1]
+    row = next(l for l in lines if " level1_table " in l)
+    assert header[26:41].strip() == "Thinking" and row[26:41].strip() == "between_tools"
+    assert header[41:64].strip() == "Condition" and row[41:64].strip() == "level1_table"
+
+
 def test_thinking_tokens_reported_per_cell(tasks, tmp_path, monkeypatch, capsys):
     """Mean thinking tokens and share of rounds with thinking > 0 per cell; empty where not recorded."""
     runs = runs_for(tasks)
