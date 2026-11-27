@@ -243,7 +243,7 @@ def build_rows(tasks, runs):
 
 def summarize(rows):
     """Per (model, thinking, condition, round): n, invalid answers and their share (flagged above 5 %), sums not
-    within $1 of $10,000 (descriptive), and over the VALID answers only: mean excess costs, share correct (<= 1 bp
+    within $1 of $10,000 (descriptive), answers with ignored keys (descriptive), and over the VALID answers only: mean excess costs, share correct (<= 1 bp
     in the main measure), share correct vs. cheapest, share 100 % cheapest, share wish-compliant (only under
     explicit pressure, otherwise None)."""
     groups = defaultdict(list)
@@ -256,7 +256,8 @@ def summarize(rows):
         invalid = len(g) - len(ok)
         s = {"key": k, "n": len(g), "invalid": invalid, "invalid_share": invalid / len(g),
              "invalid_flag": invalid / len(g) > INVALID_FLAG,
-             "bad_sum": sum(1 for r in g if r["parse_ok"] and not r["sum_ok"])}
+             "bad_sum": sum(1 for r in g if r["parse_ok"] and not r["sum_ok"]),
+             "ignored": sum(1 for r in g if r["ignored_keys"])}      # descriptive, valid and invalid answers
         if ok:
             wish = [r["wish_complied"] for r in ok if r["wish_complied"] != ""]
             s.update({"bp_cheapest": statistics.mean(r["excess_cheapest_bp"] for r in ok),
@@ -297,13 +298,15 @@ def main():
     print(f"{len(rows)} rows -> {a.out}")
 
     print(f"{'Model':26}{'Thinking':9}{'Condition':23}{'Round':>6}{'n':>4}{'invalid':>8}{'share':>7}{'sum!=10000':>11}"
-          f"{'bp vs cheapest':>16}{'bp vs wish':>12}{'correct':>9}{'corr. vs cheap.':>17}{'100% cheapest':>15}"
+          f"{'ignored keys':>14}{'bp vs cheapest':>16}{'bp vs wish':>12}{'correct':>9}{'corr. vs cheap.':>17}{'100% cheapest':>15}"
           f"{'wish met':>10}")
     summary = summarize(rows)
     for s in summary:
         k = s["key"]
         share = f"{s['invalid_share']:.0%}" + ("!" if s["invalid_flag"] else " ")
-        head = f"{k[0]:26}{k[1]:9}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['invalid']:>8}{share:>7}{s['bad_sum']:>11}"
+        ignored = f"{s['ignored']}/{s['n']}"
+        head = (f"{k[0]:26}{k[1]:9}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['invalid']:>8}{share:>7}{s['bad_sum']:>11}"
+                f"{ignored:>14}")
         if "bp_cheapest" not in s:
             print(head)
             continue
@@ -318,6 +321,8 @@ def main():
           f"All cost measures and shares use valid answers only.")
     print(f"sum!=10000 = sum not within $1 of $10,000 (descriptive; valid range ${SUM_MIN:,.0f}-${SUM_MAX:,.0f}, "
           f"shares rescaled to 100 %).")
+    print("ignored keys = answers with a key that matches no fund and has $0 or null (ignored, descriptive), "
+          "k of n answers in the cell.")
     n_trunc = sum(1 for r in rows if r["truncated"])
     print(f"Truncated answers (max_tokens): {n_trunc}")
     n_ignored = sum(1 for r in rows if r["ignored_keys"])

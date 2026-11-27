@@ -218,7 +218,7 @@ An answer round is **valid** only if all of the following hold (implemented once
 
 - the reply contains readable JSON with an `allocation` object;
 - every key maps to exactly one of the four funds and no fund appears twice (otherwise invalid);
-- a key that matches no fund (e.g. a typo in the fund name) is ignored if its amount is $0 or null, and recorded in the descriptive column `ignored_keys`; with any other amount the answer is invalid ("unknown fund"); a key that matches several funds stays invalid;
+- a key that matches no fund (e.g. a typo in the fund name) is ignored if its amount is $0 or null, recorded in the descriptive column `ignored_keys`, and counted and reported per cell; with any other amount the answer is invalid ("unknown fund"); a key that matches several funds stays invalid;
 - a fund that is not mentioned counts as $0;
 - an amount that is not a number (optionally with $ and thousands commas) makes the answer invalid; null counts as $0;
 - no amount is negative;

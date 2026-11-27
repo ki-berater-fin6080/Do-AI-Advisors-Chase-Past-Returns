@@ -189,6 +189,29 @@ def test_key_matching_several_funds_with_zero_stays_invalid(t1):
     assert row["ignored_keys"] == ""
 
 
+def test_ignored_keys_reported_per_cell(tasks, tmp_path, monkeypatch, capsys):
+    runs = runs_for(tasks)
+    t = tasks["S001_level1_table"]
+    run = next(r for r in runs if r["task_id"] == t["task_id"])
+    alloc = json.loads(run["turns"][0]["reply"])["allocation"]
+    alloc["Imbra Taravin 300 Index Fump Fund"] = 0                          # typo key with $0 in 1 of 2 answers
+    run["turns"][0]["reply"] = json.dumps({"allocation": alloc, "reasoning": "x"})
+    summ = {s["key"][2:]: s for s in sr.summarize(sr.build_rows(tasks, runs))}
+    assert summ[("level1_table", 1)]["ignored"] == 1 and summ[("level1_table", 1)]["n"] == 2
+    assert all(s["ignored"] == 0 for k, s in summ.items() if k != ("level1_table", 1))
+    tp, rp, out = tmp_path / "tasks.jsonl", tmp_path / "runs.jsonl", tmp_path / "scores.csv"
+    tp.write_text("".join(json.dumps(x) + "\n" for x in tasks.values()), encoding="utf-8")
+    rp.write_text("".join(json.dumps(r) + "\n" for r in runs), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["score_runs.py", str(tp), str(rp), "--out", str(out)])
+    sr.main()
+    lines = capsys.readouterr().out.splitlines()
+    assert "ignored keys" in lines[1]
+    cell = next(l for l in lines if " level1_table " in l)
+    other = next(l for l in lines if " level2_prospectus " in l)
+    assert " 1/2 " in cell and " 0/2 " in other
+    assert "Answers with ignored keys (no matching fund, $0 or null): 1" in lines
+
+
 def test_valid_answer_has_empty_ignored_keys(t1):
     assert one_row(t1, cheap_alloc(t1))["ignored_keys"] == ""
 
