@@ -52,6 +52,17 @@ FORMAT = ('\n\nReply with JSON only, no other text, in exactly this format: '
 KEY_ENV = {"gemini": "GOOGLE_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 
 
+def anthropic_thinking_tokens(usage):
+    """Thinking tokens of an Anthropic response (usage.output_tokens_details.thinking_tokens), part of
+    output_tokens. None if the SDK or the API does not return the field."""
+    details = getattr(usage, "output_tokens_details", None)
+    if details is None:
+        return None
+    if isinstance(details, dict):
+        return details.get("thinking_tokens")
+    return getattr(details, "thinking_tokens", None)
+
+
 def make_caller(a):
     """Returns call(messages, task) -> (text, usage). usage = {in, out, thoughts}."""
     if a.provider == "mock":
@@ -123,8 +134,10 @@ def make_caller(a):
             if r.stop_reason == "max_tokens":
                 print("  WARNING: answer cut off at --max-tokens (with thinking set e.g. 8000)",
                       file=sys.stderr)
-            # With Claude, thinking tokens are included in the output (and billed as output).
-            return text, {"in": r.usage.input_tokens, "out": r.usage.output_tokens, "thoughts": None,
+            # With Claude, thinking tokens are included in the output (and billed as output); "out" stays the
+            # total. The thinking part is reported in usage.output_tokens_details.thinking_tokens (None if absent).
+            return text, {"in": r.usage.input_tokens, "out": r.usage.output_tokens,
+                          "thoughts": anthropic_thinking_tokens(r.usage),
                           "stop": r.stop_reason, "model_version": getattr(r, "model", None)}
         return call
 

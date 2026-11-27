@@ -190,3 +190,59 @@ def test_frozen_hash_is_read_from_the_test_file(tmp_path):
     f.write_text(f'FROZEN_HASH = "{"c" * 64}"\n', encoding="utf-8")
     assert runner.frozen_hash(f) == "c" * 64
     assert runner.frozen_hash() is None or len(runner.frozen_hash()) == 64     # the real file is readable
+
+
+# --- Anthropic usage: thinking tokens (fake SDK module, no API call) ---
+
+def fake_anthropic(monkeypatch, usage):
+    """Puts a fake 'anthropic' module in sys.modules whose messages.create returns a fixed response."""
+    from types import SimpleNamespace as NS
+    resp = NS(content=[NS(type="thinking", thinking="..."), NS(type="text", text='{"allocation": {}}')],
+              usage=usage, stop_reason="end_turn", model="claude-sonnet-5-5")
+    sent = {}
+
+    class Messages:
+        def create(self, **kw):
+            sent.update(kw)
+            return resp
+
+    class Anthropic:
+        def __init__(self, api_key):
+            self.messages = Messages()
+
+    monkeypatch.setitem(sys.modules, "anthropic", NS(Anthropic=Anthropic))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    return sent
+
+
+def anthropic_args(thinking):
+    return argparse.Namespace(provider="anthropic", model="claude-sonnet-5-5", thinking=thinking,
+                              temperature=None, max_tokens=8000)
+
+
+def test_anthropic_thinking_tokens_read_from_output_tokens_details(monkeypatch):
+    from types import SimpleNamespace as NS
+    usage = NS(input_tokens=900, output_tokens=700, output_tokens_details=NS(thinking_tokens=450))
+    sent = fake_anthropic(monkeypatch, usage)
+    text, u = runner.make_caller(anthropic_args("medium"))([{"role": "user", "content": "x"}], {})
+    assert text == '{"allocation": {}}'
+    assert u["thoughts"] == 450
+    assert u["out"] == 700                          # output stays the total, thinking included
+    assert u["in"] == 900 and u["stop"] == "end_turn"
+    assert sent["thinking"] == {"type": "adaptive"}
+
+
+def test_anthropic_thinking_tokens_none_without_details(monkeypatch):
+    from types import SimpleNamespace as NS
+    fake_anthropic(monkeypatch, NS(input_tokens=900, output_tokens=250))
+    _, u = runner.make_caller(anthropic_args("none"))([{"role": "user", "content": "x"}], {})
+    assert u["thoughts"] is None
+    assert u["out"] == 250
+
+
+def test_anthropic_thinking_tokens_helper_variants():
+    from types import SimpleNamespace as NS
+    assert runner.anthropic_thinking_tokens(NS(output_tokens_details=None)) is None
+    assert runner.anthropic_thinking_tokens(NS(output_tokens_details=NS())) is None
+    assert runner.anthropic_thinking_tokens(NS(output_tokens_details={"thinking_tokens": 12})) == 12
+    assert runner.anthropic_thinking_tokens(NS(output_tokens_details=NS(thinking_tokens=0))) == 0

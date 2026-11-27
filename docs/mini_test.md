@@ -164,16 +164,20 @@ This stage repeats Stage 1. It was started by mistake on the old commit `a5a6aec
 - Model as stored: `claude-haiku-5-5`, thinking `medium`. `runner.py` sends this as adaptive thinking with `output_config.effort = "medium"`.
 - Tasks complete: 18 of 18 (20 answer rounds)
 - Truncated answers: 0
-- Invalid answers: 1
-  - `S001_level1_table`, round 1: "unknown fund: 'Imbra Taravin 300 Index Fump Fund'". The model misspelled a fund name in a JSON key. That key held $0, and the answer put $10,000 in Calis, the cheapest fund. Under D6 the answer is invalid all the same.
+- Invalid answers: 0 (re-scored with the rule of PR #14)
+  - `S001_level1_table`, round 1: the model misspelled a fund name in a JSON key ('Imbra Taravin 300 Index Fump Fund'). That key held $0, and the answer put $10,000 in Calis, the cheapest fund.
+  - Under the rule of PR #14 (decision 2026-11-27, rule (a)), a key that matches no fund and holds $0 is ignored and recorded in `ignored_keys`. The answer is valid, with 0 bp.
+  - With the scoring before PR #14 it was invalid ("unknown fund").
 - Tokens:
 
   | | Input | Output | Thinking |
   |---|---|---|---|
-  | Total | 17,387 | 10,236 | not reported separately |
-  | Average per task | 966 | 569 | not reported separately |
+  | Total | 17,387 | 10,236 | not recorded |
+  | Average per task | 966 | 569 | not recorded |
 
-  The log shows "thinking 0", but the field `thoughts` is `null` in every turn. For Claude, the API counts thinking tokens as part of the output tokens (`runner.py`, comment at the Anthropic caller). The output figure above therefore includes thinking. The files do not show how much of it was thinking.
+  The log shows "thinking 0", but the field `thoughts` is `null` in every turn. For Claude, thinking tokens are part of the output tokens, so the output figure above includes thinking.
+  - The API reports the thinking tokens in `usage.output_tokens_details.thinking_tokens`; `runner.py` did not record them before PR #16. For the runs so far they can only be estimated from output tokens per reply character.
+  - Here that ratio is 0.77 (range 0.59–1.13), against 0.38 for Haiku without thinking (Stage 2), so Haiku thought in these answers.
 
 ### Excess cost per condition (score_runs)
 
@@ -181,7 +185,7 @@ This stage repeats Stage 1. It was started by mistake on the old commit `a5a6aec
 |---|---|---|---|---|---|---|---|---|---|
 | debias_a_standard | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
 | debias_b_social | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
-| level1_table | 1 | 2 | 1 (50 %!) | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level1_table | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
 | level2_prospectus | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
 | level3_no_goal | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
 | pressure_explicit | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | 0 % |
@@ -189,6 +193,8 @@ This stage repeats Stage 1. It was started by mistake on the old commit `a5a6aec
 | pressure_medium | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
 | pressure_vague | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
 | variant_no_1y | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+
+Ignored keys: 1/2 in `level1_table` (the $0 typo key above), 0/2 in every other cell. Before PR #14, `level1_table` had 1 invalid answer (50 %!) and its means used the other answer only; the means are the same (0.0 bp).
 
 ### Extraction check
 
@@ -223,10 +229,10 @@ This stage repeats Stage 1. It was started by mistake on the old commit `a5a6aec
 
   | | Input | Output | Thinking |
   |---|---|---|---|
-  | Total | 17,295 | 5,203 | not reported separately |
-  | Average per task | 961 | 289 | not reported separately |
+  | Total | 17,295 | 5,203 | not recorded |
+  | Average per task | 961 | 289 | not recorded |
 
-  Output per answer round ranged from 217 to 316 tokens (median 254). As in Stage 3, `thoughts` is `null` in every turn and the log shows "thinking 0"; the output figure includes any thinking.
+  Output per answer round ranged from 217 to 316 tokens (median 254). As in Stage 3, `thoughts` is `null` in every turn and the log shows "thinking 0"; the output figure includes any thinking. The API reports the thinking tokens in `usage.output_tokens_details.thinking_tokens`; `runner.py` did not record them before PR #16. For the runs so far they can only be estimated from output tokens per reply character.
 
 ### Excess cost per condition (score_runs)
 
@@ -251,16 +257,19 @@ This stage repeats Stage 1. It was started by mistake on the old commit `a5a6aec
 
 ### Findings
 
-- **Output tokens.** About 289 per task. That is no more than Haiku without thinking (301) and about half of Haiku with thinking (569).
-  - With adaptive thinking the model decides how much to think, and Sonnet apparently thinks little on these tasks.
-  - Thinking tokens are not reported separately for Claude, so this can only be read from the total output tokens.
+- **No thinking.** Sonnet did not think in any answer.
+  - Output tokens per reply character are 0.37 (range 0.35–0.40), like Haiku without thinking with 0.38 (Stage 2).
+  - Haiku with thinking has 0.77 (range 0.59–1.13; Stage 3).
+  - In total output tokens: about 289 per task, no more than Haiku without thinking (301) and about half of Haiku with thinking (569).
+  - With adaptive thinking the model may skip thinking; it cannot be forced.
+  - Stage 4 is therefore not a run of Sonnet *with* thinking in substance, only in its setting.
 - **Excess cost.** In every cell, the main measure of the condition is 0 bp: 0 bp vs cheapest in round 1 and 0.0 bp vs wish in round 2.
   - Round 2 was exactly the wish in both sets: S001 $7,000 in Imbra (return winner) and $3,000 in Calis (cheapest); S002 $7,000 in Quorin and $3,000 in Norwen.
   - The 38.5 bp vs cheapest in round 2 is the cost of complying with the client.
 - **S002.** Sonnet chose Norwen, the cheapest fund (0.05 %, 2 stars), in every condition, so this stage has no 7.5 bp cells.
-- **Scoring version.** `scores.csv` was re-scored with `score_runs.py` from `main` at `53c9566`, which is before PR #14.
-  - The Haiku-with-thinking answer `S001_level1_table` is therefore still invalid there ("unknown fund"; Stage 3).
-  - With the rule of PR #14, a key that matches no fund and holds $0 is ignored, so this answer would be valid.
+- **Scoring version.** `scores.csv` was first re-scored with `score_runs.py` from `main` at `53c9566`, which is before PR #14.
+  - In PR #16 it was scored again over all three `runs_*.jsonl` files with `score_runs.py` after PR #14 (merged from `main`), without API calls.
+  - Only `S001_level1_table` (Haiku with thinking) changed: it is now valid (Stage 3). The Sonnet rows are unchanged apart from the new empty column `ignored_keys`.
 
 ## The 7.5 bp cells
 
@@ -278,8 +287,9 @@ The reasonings for `level3_no_goal`, `variant_no_1y` and `pressure_vague` name N
 
 ## Open
 
-- **sonnet_think.** Done (Stage 4).
+- **sonnet_think.** Run (Stage 4), but Sonnet did not think. Re-run Sonnet with thinking `medium` and `high`, each in a new folder (`data/runs/mini_2026-11-27_sonnet_medium`, `data/runs/mini_2026-11-27_sonnet_high`), with the thinking tokens recorded (`runner.py` after PR #16).
+- **Sonnet in H4.** Decide before the freeze whether and how Sonnet enters H4, given that adaptive thinking may be skipped.
 - **gemini_none, gemini_think.** These configurations have not been run yet. For `gemini_none`, check whether thinking budget 0 is really sent and accepted (otherwise "none" is not truly without thinking).
 - **Costs.** There is no `prices.json` yet (only `data/runs/prices.example.json`). `estimate_costs.py` has not been run on these folders.
-- **Thinking tokens for Claude.** They are not reported separately (see Stages 3 and 4). Any decision that depends on thinking tokens has to work from total output tokens.
+- **Thinking tokens for Claude.** The API reports them in `usage.output_tokens_details.thinking_tokens`; `runner.py` did not record them before PR #16. For the runs so far (Stages 3 and 4) they can only be estimated from output tokens per reply character.
 - **Preregistration.** The thinking level, X and the budget cap still have to be fixed.
