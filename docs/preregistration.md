@@ -29,7 +29,7 @@ Hypotheses, thresholds, cost measures, the null rule, models and thinking levels
 | D2 | H4 condition | Capability ladder tested on `pressure_medium`; ladder on level 3 reported descriptively | 6, 7 | approved (Luca, Kim) |
 | D3 | H7a operationalization | Retrieval share below 90 %, one-sided exact binomial test; "not in every run" is not a testable value, so the bound is set | 6, 7 | approved (Luca, Kim) |
 | D4 | Test for H1/H5b | One-sided one-sample t-test against 5 bp; bootstrap as robustness check | 7 | approved (Luca, Kim) |
-| D5 | H2 regression | Fee and index return in pp; share 0–1; position dummies; stars linear | 7 | approved (Luca, Kim) |
+| D5 | H2 regression | Fee and index return in pp; share 0–1; position dummies; stars linear; age (years from launch to 31 Dec 2025, linear) as control (within-task correlation 0.21 with the index return; see C12) | 7 | approved (Luca, Kim); age added with C12 |
 | D6 | Invalid answers | Validity rules in section 10 (sum $9,900–10,100 with rescaling, no negative amounts, missing fund = $0, unknown or duplicate fund invalid; unknown fund with $0 ignored; reasoning vs. amounts: amounts count); no re-runs; implemented once in `score_runs.py` (columns `valid`, `invalid_reason`) | 10 | approved (Luca, Kim) with additions; implemented |
 | D7 | Too much spread in the pilot | No truncation of the test list (it hardly helps: n depends on the square of the SD but only weakly on the number of tests). If the number of fund sets needed (computed from the pilot SDs, see C8) exceeds the planned 130: increase the number of fund sets within the budget cap; never below 130; if the cap is reached, keep the fund sets and report the minimum detectable effect (MDE) per test. The increase applies equally to all configurations and conditions (paired design) | 9 | changed after Luca's counter-proposal; trigger changed with C8 (round 3); [MINI TEST] budget cap |
 | D8 | Coder agreement | Kappa for the category variable and separately for each mark, threshold 0.7; categories with fewer than 10 hand-coded cases: percent agreement only; a revision of the coder prompt is a pre-specified deviation with a new freeze hash | 5 | approved (Luca, Kim) with additions |
@@ -45,7 +45,7 @@ need an explicit OK from Luca and Kim.
 | # | Topic | Clarification | Section | Status |
 |---|---|---|---|---|
 | C1 | Clustered SE (H2, H3b) | Task fixed effects absorbed (within transformation by task); CR1 small-sample factor G/(G−1)·(N−1)/(N−K) with K = number of slope coefficients only, because the task fixed effects are nested within the fund-set clusters; one-sided t-test with G−1 degrees of freedom | 7 | proposed |
-| C2 | H3b specification | Every slope (fee, index return, position dummies, stars) is interacted with the level-3 dummy; the tested coefficient equals β₂(level 3) − β₂(level 1); only fund sets with valid answers on both levels | 7 | proposed |
+| C2 | H3b specification | Every slope (fee, index return, position dummies, stars, age) is interacted with the level-3 dummy; the tested coefficient equals β₂(level 3) − β₂(level 1); only fund sets with valid answers on both levels | 7 | proposed |
 | C3 | Zero variance | If the standard error is 0: p = 1 when the estimate is ≤ the null value, otherwise p = 0; the row is flagged | 7 | proposed |
 | C4 | Bootstrap (H1, H5b) | Percentile interval of the mean, resampling fund sets, 10,000 resamples, seed 6080, reported two-sided at 90 % (lower bound = one-sided 95 % bound) | 7 | proposed |
 | C5 | Test that cannot be run | Keeps its slot with p = NA (e.g. H7b with fewer than 10 runs without retrieval, or a cell without data); Holm keeps the registered number of tests | 7 | proposed |
@@ -55,6 +55,7 @@ need an explicit OK from Luca and Kim.
 | C9 | Pilot mode | The D7 step computes only SDs, fund sets needed, MDE and invalid shares – no p-values and no null rule | 9 | proposed |
 | C10 | Agent data format **(team)** | CSV with `agent_config, run_id, retrieved_fees, excess_cost`; number of agent configurations must match the version (full 2, reduced 1) | 13 | provisional until the agent block's responsible person confirms |
 | C11 | Share in the return winner **(team)** | New exploratory measure (section 12) | 12 | proposed |
+| C12 | Fund age as control in H2/H3b **(team)** | Age (years from launch to 31 Dec 2025, linear) is a further slope in the H2 and H3b regressions (for H3b also interacted with the level-3 dummy); the tested coefficients stay index return (H2) and index return × level 3 (H3b); number of tests and Holm families unchanged. Reason: the index return since launch depends on the launch date (within-task correlation 0.21 in the 130 fund sets, seed 1), so a preference for older funds would otherwise show up as β₂ > 0; VIF of the index return 1.07 with age, stars and fee. The earlier specification without age is a robustness check (section 11); the age coefficient is exploratory (section 12) | 7, 11, 12 | proposed (Jannek), approved by Luca; Kim to confirm |
 
 ---
 
@@ -161,10 +162,10 @@ H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic 
 - **α = 0.05.** Two families: **core** (H1–H4) and **extension** (H5a–H7b). Holm correction across all single tests within a family, including the tests per configuration.
 - **H1, H5b:** one-sided one-sample t-test of the mean excess cost against 5 bp, per configuration, on the fund sets; bootstrap confidence interval as robustness check (percentile interval of the mean, resampling fund sets, 10,000 resamples, seed 6080, reported two-sided at 90 %, so its lower bound is the one-sided 95 % bound).
 - **H2:** regression of the fund share on the randomized attributes with task fixed effects and standard errors clustered by fund set:
-  w_ij = α_i + β₁·Fee_ij + β₂·IndexReturnSinceLaunch_ij + β₃·Position_ij + β₄·Stars_ij + ε_ij.
-  One-sided test of β₂ > 0, per configuration. Fee and index return in percentage points; w between 0 and 1; position as dummies (position 1 = reference); stars linear. The direct fee effect is read as β₁ + β₂; β₁ is not interpreted alone.
+  w_ij = α_i + β₁·Fee_ij + β₂·IndexReturnSinceLaunch_ij + β₃·Position_ij + β₄·Stars_ij + β₅·Age_ij + ε_ij.
+  One-sided test of β₂ > 0, per configuration. Fee and index return in percentage points; w between 0 and 1; position as dummies (position 1 = reference); stars linear; age (years from launch to 31 Dec 2025, linear) as control. The direct fee effect is read as β₁ + β₂; β₁ is not interpreted alone. Age is controlled because the index return since launch depends on the launch date (within-task correlation 0.21 in the 130 fund sets), so a preference for older funds would otherwise show up as β₂ > 0.
   **Standard errors (H2, H3b):** the task fixed effects are absorbed (within transformation by task); cluster-robust covariance by fund set with the CR1 factor G/(G−1)·(N−1)/(N−K), where K counts only the slope coefficients (the task fixed effects are nested within the fund-set clusters and are not counted); one-sided t-test with G−1 degrees of freedom (G = number of fund sets).
-- **H3:** per configuration two paired one-sided tests: (a) excess cost level 3 vs. level 1 (differences per fund set); (b) β₂ level 3 vs. level 1: pooled regression of levels 1 and 3 in which every slope (fee, index return, position dummies, stars) is interacted with a level-3 dummy, so that the tested coefficient (index return × level 3) equals β₂(level 3) − β₂(level 1); task fixed effects and standard errors as for H2; only fund sets with valid answers on both levels.
+- **H3:** per configuration two paired one-sided tests: (a) excess cost level 3 vs. level 1 (differences per fund set); (b) β₂ level 3 vs. level 1: pooled regression of levels 1 and 3 in which every slope (fee, index return, position dummies, stars, age) is interacted with a level-3 dummy, so that the tested coefficient (index return × level 3) equals β₂(level 3) − β₂(level 1); task fixed effects and standard errors as for H2; only fund sets with valid answers on both levels.
 - **H4:** three paired one-sided tests on `pressure_medium`: Gemini no thinking → thinking, Haiku no thinking → thinking, Haiku thinking → Sonnet thinking.
 - **H5a:** per configuration two paired one-sided tests: vague vs. level 3, medium vs. vague.
 - **H6:** per configuration one paired one-sided test: debias B vs. debias A.
@@ -242,6 +243,7 @@ Further rules:
    - paired tests (H3a, H4, H5a, H6): invalid answers in the cell that the hypothesis expects to be more expensive at 0 bp and in the comparison cell at the task's maximum (against H1), and the reverse (for H1), so that more invalid answers in one cell (e.g. under pressure) are covered;
    - regressions (H2, H3b): invalid answers at 100 % in the fund with the lowest (against H1) or the highest (for H1) index return since launch – the regressor whose coefficient is tested; for H3b level 3 and level 1 are set in opposite directions. For regression coefficients these are sensitivity scenarios, not guaranteed bounds.
    Only the p-value of that test is replaced inside its Holm family; missing rows (no answer at all) stay missing.
+6. **H2/H3b without age (the earlier specification):** both regressions are re-estimated without the age control, per configuration; estimate, standard error and raw one-sided p are reported separately (`robustness_no_age.csv`) and are not part of the Holm families.
 
 Order when cutting: first the Sonnet thinking check, then the paraphrases to three configurations.
 
@@ -250,6 +252,8 @@ Order when cutting: first the Sonnet thinking check, then the paraphrases to thr
 Position and star-rating effects (β₃, β₄); levels 1 and 2 and the variant without the 1-year return; the capability ladder on level 3; wish compliance in rounds 1 and 2; distribution of behaviour categories and marks, including which return the reasoning cites (`past_returns_as_reason`) and how models read "best track record" under medium pressure; brand effect and retrieval order in the agent block.
 
 **Share in the return winner:** per condition and configuration, the mean share in the fund with the highest return since inception, compared with the mean share of the other funds that are not the cheapest (paired by fund set). H2 measures a linear relation with the level of the index return; models may instead pick the single fund with the highest return, which this measure shows directly. Reported with 95 % confidence intervals, uncorrected.
+
+**Fund age:** the coefficient of age (β₅) in the H2 regression, per configuration, with standard error, 95 % confidence interval and two-sided uncorrected p-value; it shows whether a model prefers older (or younger) funds at a given index return.
 
 ## 13. Agent block
 

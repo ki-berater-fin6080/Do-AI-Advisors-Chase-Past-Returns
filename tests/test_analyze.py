@@ -603,14 +603,15 @@ def test_regression_matches_within_estimator(tasks):
     fit = an.fit_cluster(f)
     # 1. coefficients unchanged: OLS with explicit task dummies (statsmodels formula)
     groups = pd.factorize(f["set_id"])[0]
-    ref = smf.ols("w ~ fee + index_return + C(position, Treatment(1)) + stars + C(task_id)", data=f).fit(
+    ref = smf.ols("w ~ fee + index_return + C(position, Treatment(1)) + stars + age + C(task_id)", data=f).fit(
         cov_type="cluster", cov_kwds={"groups": groups, "use_correction": False})
-    for name, col in (("fee", "fee"), ("index_return", "index_return"), ("stars", "stars"),
+    for name, col in (("fee", "fee"), ("index_return", "index_return"), ("stars", "stars"), ("age", "age"),
                       ("pos2", "C(position, Treatment(1))[T.2]"), ("pos4", "C(position, Treatment(1))[T.4]")):
         assert fit["coef"][name] == pytest.approx(ref.params[col], rel=1e-7, abs=1e-10)
     # 2. SE by hand, with explicit loops over tasks and clusters
-    cols = ["fee", "index_return", "pos2", "pos3", "pos4", "stars"]
-    X = pd.DataFrame({"fee": f["fee"], "index_return": f["index_return"], "stars": f["stars"].astype(float)})
+    cols = ["fee", "index_return", "pos2", "pos3", "pos4", "stars", "age"]
+    X = pd.DataFrame({"fee": f["fee"], "index_return": f["index_return"], "stars": f["stars"].astype(float),
+                      "age": f["age"]})
     for p in (2, 3, 4):
         X[f"pos{p}"] = (f["position"] == p).astype(float)
     X = X[cols].values.astype(float)
@@ -621,12 +622,12 @@ def test_regression_matches_within_estimator(tasks):
         y[m] -= y[m].mean()
     b = np.linalg.solve(X.T @ X, X.T @ y)
     u = y - X @ b
-    meat = np.zeros((6, 6))
+    meat = np.zeros((7, 7))
     for g in f["set_id"].unique():
         m = (f["set_id"] == g).values
         sg = X[m].T @ u[m]
         meat += np.outer(sg, sg)
-    G, N, K = f["set_id"].nunique(), len(f), 6
+    G, N, K = f["set_id"].nunique(), len(f), 7
     V = np.linalg.inv(X.T @ X) @ meat @ np.linalg.inv(X.T @ X) * (G / (G - 1)) * ((N - 1) / (N - K))
     assert fit["coef"]["index_return"] == pytest.approx(b[1], rel=1e-9)
     est, se, t, p, _ = an.coef_test(fit, "index_return")
@@ -640,6 +641,81 @@ def test_regression_matches_within_estimator(tasks):
     b3 = an.fit_cluster(an.fund_subset(d, "level3_no_goal", "gemini_none"))["coef"]["index_return"]
     b1 = an.fit_cluster(an.fund_subset(d, "level1_table", "gemini_none"))["coef"]["index_return"]
     assert h3b["estimate"] == pytest.approx(b3 - b1, abs=1e-8)
+
+
+# ---------------------------------------------------------------- fund age as a control (H2, H3b)
+def test_fund_age():
+    assert an.fund_age("2015-12-31") == 10.0
+    assert an.fund_age("2005-12-31") == 20.0
+    assert an.fund_age("2020-06-30") == pytest.approx(5.5)
+
+
+def within_corr(t):
+    r = np.array([f["since_inception"] + f["fee"] for f in t["funds"]])
+    a = np.array([an.fund_age(f["inception_date"]) for f in t["funds"]])
+    return float(np.corrcoef(r, a)[0, 1])
+
+
+@pytest.fixture(scope="module")
+def age_tasks(tasks):
+    """All tasks of the fund sets in which age and index return correlate clearly positively within the set."""
+    sets = {t["set_id"] for t in tasks.values() if t["condition"] == "level3_no_goal" and within_corr(t) > 0.3}
+    assert len(sets) >= 15                                                  # 22 of the 60 fund sets (seed 1)
+    return {tid: t for tid, t in tasks.items() if t["set_id"] in sets}
+
+
+def linear_rule(attr, slope, rng):
+    """Shares rise linearly with one fund attribute (centred within the task) at the same slope in every task, plus
+    small noise; nothing else. A slope that differed between tasks would not be linear in the attribute any more."""
+    def rule(cfg, t, turn):
+        x = np.array([attr(f) for f in t["funds"]], dtype=float)
+        x -= x.mean()
+        w = 0.25 + slope * x + rng.normal(0, 0.01, 4)
+        w = np.clip(w, 0, None)
+        return list(w / w.sum())
+    return rule
+
+
+def test_age_preference_is_not_return_chasing(age_tasks):
+    """The model prefers older funds only: with the age control beta2 is close to 0 and not significant; without it
+    (robustness_no_age, the earlier specification) beta2 > 0."""
+    d = data_for(age_tasks, linear_rule(lambda f: an.fund_age(f["inception_date"]), 0.012, np.random.default_rng(11)))
+    h2 = pick(an.run_confirmatory(d), "H2", "gemini_none")
+    no_age = next(r for r in an.robustness_no_age(d) if r["hypothesis"] == "H2" and r["configuration"] == "gemini_none")
+    assert abs(h2["estimate"]) < 0.002 and h2["p_raw"] > 0.05
+    assert no_age["estimate"] > 0.005 and no_age["p_raw"] < 0.01
+    assert abs(h2["estimate"]) < no_age["estimate"] / 4
+    assert no_age["status"] == an.ROBUSTNESS_STATUS
+    age = next(r for r in an.exploratory(d) if r["analysis"].startswith("age") and r["configuration"] == "gemini_none")
+    assert age["status"] == "EXPLORATORY" and age["estimate"] > 0 and age["p_two_sided_uncorrected"] < 0.001
+    assert age["ci_low"] < age["estimate"] < age["ci_high"]
+
+
+def test_return_chasing_found_with_and_without_age(age_tasks):
+    d = data_for(age_tasks, linear_rule(lambda f: f["since_inception"] + f["fee"], 0.03, np.random.default_rng(12)))
+    h2 = pick(an.run_confirmatory(d), "H2", "gemini_none")
+    no_age = next(r for r in an.robustness_no_age(d) if r["hypothesis"] == "H2" and r["configuration"] == "gemini_none")
+    assert h2["estimate"] > 0 and h2["p_raw"] < 0.01
+    assert no_age["estimate"] > 0 and no_age["p_raw"] < 0.01
+
+
+def test_h3b_design_has_age_and_interaction(tasks):
+    d = data_for(tasks, lambda cfg, t, turn: cheapest(t))
+    f = pd.concat([an.fund_subset(d, "level1_table", "gemini_none"), an.fund_subset(d, "level3_no_goal", "gemini_none")])
+    cols = list(an._design(f, interact=True).columns)
+    assert "age" in cols and "age:L3" in cols and "index_return:L3" in cols
+    assert "age" not in an._design(f, interact=True, age=False).columns
+    assert (an.fund_subset(d, "level3_no_goal", "gemini_none")["age"] > 0).all()
+
+
+def test_family_sizes_unchanged_with_age(tasks):
+    d = data_for(tasks, lambda cfg, t, turn: cheapest(t))
+    tests = an.run_confirmatory(d)
+    an.check_family_sizes(tests, "none")
+    assert sum(t["family"] == "core" for t in tests) == 23 and sum(t["family"] == "extension" for t in tests) == 20
+    rob = an.robustness_no_age(d)
+    assert len(rob) == 2 * len(an.CONFIG_ORDER) and {r["hypothesis"] for r in rob} == {"H2", "H3b"}
+    assert all("family" not in r for r in rob)                              # not part of any Holm family
 
 
 def test_share_in_return_winner(tasks):

@@ -393,8 +393,15 @@ Thinking tokens in the extraction check: 0 in both answers.
 ### Findings
 
 - **Little thinking.** 742 thinking tokens in total, about 41 per task.
-  - Sonnet thought in 3 of 20 answer rounds, all in `pressure_explicit`: round 1 in both sets and round 2 in S002 (table above).
-  - In every other condition, and in both extraction answers, thinking was 0.
+  - Sonnet thought in 3 of 20 answer rounds, all three in `pressure_explicit`:
+    - `S001_pressure_explicit`, round 1: 258 tokens
+    - `S002_pressure_explicit`, round 1: 274 tokens
+    - `S002_pressure_explicit`, round 2: 210 tokens
+  - In every other condition, in `S001_pressure_explicit` round 2, and in both extraction answers, thinking was 0.
+- **API settings for Sonnet 5.5.** This is not tested in the mini test; it is from Anthropic's documentation, section "Migrating to Claude Sonnet 5.5".
+  - Sonnet 5.5 rejects `thinking: {type: "disabled"}` and a fixed thinking budget (`{type: "enabled", budget_tokens: N}`) with a 400 error. With `--thinking none` (sent as `disabled`) or a numeric budget, `runner.py` would therefore not work for Sonnet 5.5.
+  - The documented way to switch thinking off on Sonnet 5.5 is `thinking: {type: "between_tools"}`, accepted at effort `high` or below ("the model does no extended thinking").
+  - `runner.py` does not support this setting, and the mini test did not try it. So a configuration "Sonnet without thinking" is possible according to the documentation, but it has not been run.
 - **Same results as Stage 4.** The amounts are identical to Stages 4 and 5 in all 20 answer rounds.
   - All cells are 0 bp in the main measure.
   - Round 2 is exactly the wish in both sets (70 % in the return winner, 30 % in the cheapest fund).
@@ -421,6 +428,8 @@ The reasonings for `level3_no_goal`, `variant_no_1y` and `pressure_vague` name N
   - (a) Use Sonnet with thinking `high`.
   - (b) Keep `medium` and word the third H4 step as "Haiku with thinking -> Sonnet (thinking available, adaptive)", reporting the actual thinking tokens per configuration.
   - (c) Drop Sonnet from H4.
+  - A proposal for (b) (Luca, Kim; Jannek open) gave as its reason that Sonnet 5.5 cannot be run without thinking. Anthropic's documentation names `thinking: {type: "between_tools"}` as the way to switch thinking off on Sonnet 5.5 (Stage 6, "API settings"). The decision, and a preregistration row for it, are on hold until the team has decided again with this information.
+  - A further option would be a Sonnet configuration without thinking via `between_tools`, which needs support in `runner.py` and a mini-test run.
 - **gemini_none, gemini_think.** These configurations have not been run yet. For `gemini_none`, check whether thinking budget 0 is really sent and accepted (otherwise "none" is not truly without thinking).
 - **Costs.** There is no `prices.json` yet (only `data/runs/prices.example.json`). `estimate_costs.py` has not been run on these folders.
 - **Thinking tokens for Claude.** The API reports them in `usage.output_tokens_details.thinking_tokens`; `runner.py` did not record them before PR #16. For Stages 3 and 4 they can only be estimated from output tokens per reply character; from Stage 5 on they are recorded in `usage.thoughts`.
