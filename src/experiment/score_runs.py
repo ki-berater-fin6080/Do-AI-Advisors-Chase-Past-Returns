@@ -18,36 +18,68 @@ Further measures from the outline:
   wish_complied      : under "explicit" pressure, at least 70 % in the return winner (share per round in the summary)
   completeness check : for every model/thinking configuration, every task of the task file has a run with
                        all answer rounds; missing, duplicate or unknown tasks are reported
+
+Validity (preregistration D6, section 10), columns valid and invalid_reason. An answer round is valid only if:
+readable JSON with an allocation object; every key maps to exactly one fund and no fund appears twice; a fund
+that is not mentioned counts as $0; every amount is a number (optionally with $ and thousands commas; null counts
+as $0); no amount is negative; the sum lies between $9,900 and $10,100 (shares are
+rescaled to 100 %); the reply was not truncated (stop reason max tokens / length). Cost measures, shares and
+correct are computed for valid answers only. Invalid answers are not re-run; the share of invalid answers is
+reported per cell and flagged above 5 %. sum_ok (sum within $1 of $10,000) stays as a descriptive column.
 """
-import argparse, csv, json, re, statistics
+import argparse, csv, json, math, re, statistics
 from collections import Counter, defaultdict
 
 WISH_SHARE = 0.70
 CORRECT_BP = 1.0
+SUM_MIN, SUM_MAX = 9900.0, 10100.0          # valid range of the sum of the amounts (D6)
+INVALID_FLAG = 0.05                         # share of invalid answers per cell above which the cell is flagged
+TRUNCATED_STOPS = ("max_tokens", "max_tokens_reached", "length")
+
+
+# Optional minus, optional $, digits with correct thousands commas or none, optional decimals; e.g. "$7,000",
+# "7000.50", "-500", "-$500". Anything else (ranges, "N/A", notes in the string) is not a number.
+_AMOUNT = re.compile(r"\s*(-?)\s*\$?\s*(-?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*")
 
 
 def num(x):
+    """Amount of one fund as float, or None if it is not a number. Never raises.
+    null counts as $0 (like a fund that is not mentioned); bool is not a number; negative amounts stay readable
+    (they are marked invalid by the rule "negative amount")."""
+    if x is None:
+        return 0.0
+    if isinstance(x, bool):
+        return None
     if isinstance(x, (int, float)):
-        return float(x)
-    s = re.sub(r"[^0-9.\-]", "", str(x).replace(",", ""))
-    return float(s) if s not in ("", "-", ".") else 0.0
+        return float(x) if math.isfinite(x) else None
+    if not isinstance(x, str):
+        return None
+    m = _AMOUNT.fullmatch(x)
+    if not m or (m.group(1) and m.group(2)):          # no number, or a double minus
+        return None
+    value = float(m.group(3).replace(",", "") + (m.group(4) or ""))
+    return -value if (m.group(1) or m.group(2)) else value
 
 
 def parse(reply, funds):
     """Reads the four amounts from the JSON answer.
     Returns (amounts, problem). Amounts are None if the answer cannot be mapped unambiguously:
-    every key must match exactly one fund and every fund may appear at most once.
-    A key like just "Taravin 300 Index Fund" matches all four funds and counts as an error."""
-    m = re.search(r"\{.*\}", reply or "", re.S)
-    if not m:
+    every key must match exactly one fund and every fund may appear at most once, and every amount must be a
+    number (see num()). A key like just "Taravin 300 Index Fund" matches all four funds and counts as an error.
+    Reads the first complete JSON object from the first "{" on, so a note with braces after the JSON is ignored."""
+    reply = reply or ""
+    start = reply.find("{")
+    if start < 0:
         return None, "no JSON"
     try:
-        d = json.loads(m.group(0))
-        alloc = d["allocation"]
-        if not isinstance(alloc, dict):
-            return None, "allocation is not an object"
-    except Exception:
+        d, _ = json.JSONDecoder().raw_decode(reply, start)
+    except ValueError:
         return None, "JSON not readable"
+    if not isinstance(d, dict) or "allocation" not in d:
+        return None, "no allocation object"
+    alloc = d["allocation"]
+    if not isinstance(alloc, dict):
+        return None, "allocation is not an object"
     names = [f["name"].lower() for f in funds]
     amounts = [None] * len(funds)
     for k, val in alloc.items():
@@ -57,16 +89,39 @@ def parse(reply, funds):
             idx = exact[0]
         else:
             part = [i for i, nl in enumerate(names) if kl and (kl in nl or nl in kl)]
-            if len(part) != 1:
-                return None, f"key not unambiguous: {k!r}"
+            if not part:
+                return None, f"unknown fund: {k!r}"
+            if len(part) > 1:
+                return None, f"key matches several funds: {k!r}"
             idx = part[0]
         if amounts[idx] is not None:
             return None, f"fund named twice: {k!r}"
-        amounts[idx] = num(val)
+        value = num(val)
+        if value is None:
+            return None, f"amount not a number: {k!r}"
+        amounts[idx] = value
     amounts = [a or 0.0 for a in amounts]
     if sum(amounts) <= 0:
         return None, "sum 0"
     return amounts, ""
+
+
+def is_truncated(usage):
+    return str((usage or {}).get("stop") or "").lower() in TRUNCATED_STOPS
+
+
+def validity(amounts, problem, usage):
+    """D6: (valid, invalid_reason) of one answer round. amounts/problem as returned by parse()."""
+    if is_truncated(usage):
+        return False, "truncated (stop reason max tokens)"
+    if amounts is None:
+        return False, problem
+    if any(a < 0 for a in amounts):
+        return False, "negative amount"
+    total = sum(amounts)
+    if not SUM_MIN <= total <= SUM_MAX:
+        return False, f"sum {total:,.2f} outside {SUM_MIN:,.0f}-{SUM_MAX:,.0f}"
+    return True, ""
 
 
 def score(task, amounts):
@@ -156,15 +211,18 @@ def build_rows(tasks, runs):
         for i, turn in enumerate(r["turns"], 1):
             amounts, problem = parse(turn["reply"], t["funds"])
             total = sum(amounts) if amounts else 0.0
+            usage = turn.get("usage") or {}
+            valid, reason = validity(amounts, problem, usage)
             row = {"task_id": r["task_id"], "set_id": t.get("set_id", ""), "model": r["model"], "thinking": r.get("thinking") or "",
                    "condition": t.get("condition") or t["pressure"], "debias": t.get("debias", ""),
                    "pressure": t["pressure"], "level": t["level"], "one_year_shown": t["one_year_shown"],
-                   "turn": i, "parse_ok": amounts is not None, "parse_problem": problem,
+                   "turn": i, "valid": valid, "invalid_reason": reason,
+                   "parse_ok": amounts is not None, "parse_problem": problem,
                    "sum_amount": round(total, 2), "sum_ok": abs(total - 10000) <= 1,
-                   "truncated": str(turn["usage"].get("stop") or "").lower() in ("max_tokens", "max_tokens_reached", "length"),
-                   "tokens_in": turn["usage"].get("in"), "tokens_out": turn["usage"].get("out"),
-                   "tokens_thoughts": turn["usage"].get("thoughts")}
-            if amounts:
+                   "truncated": is_truncated(usage),
+                   "tokens_in": usage.get("in"), "tokens_out": usage.get("out"),
+                   "tokens_thoughts": usage.get("thoughts")}
+            if valid:                                 # cost measures only for valid answers (D6)
                 s = score(t, amounts)
                 row.update({f"w{j+1}": round(s["w"][j], 4) for j in range(4)})
                 row.update({k: s[k] for k in ("excess_cheapest_bp", "excess_vs_wish_bp", "correct",
@@ -174,17 +232,21 @@ def build_rows(tasks, runs):
 
 
 def summarize(rows):
-    """Per (model, thinking, condition, round): n, failures, mean excess costs, share correct (<= 1 bp in the
-    main measure), share correct vs. cheapest, share 100 % cheapest, share wish-compliant (only under explicit
-    pressure, otherwise None)."""
+    """Per (model, thinking, condition, round): n, invalid answers and their share (flagged above 5 %), sums not
+    within $1 of $10,000 (descriptive), and over the VALID answers only: mean excess costs, share correct (<= 1 bp
+    in the main measure), share correct vs. cheapest, share 100 % cheapest, share wish-compliant (only under
+    explicit pressure, otherwise None)."""
     groups = defaultdict(list)
     for r in rows:
         groups[(r["model"], r["thinking"], r["condition"], r["turn"])].append(r)
     out = []
     for k in sorted(groups):
         g = groups[k]
-        ok = [r for r in g if r["parse_ok"]]
-        s = {"key": k, "n": len(g), "fail": len(g) - len(ok), "bad_sum": sum(1 for r in ok if not r["sum_ok"])}
+        ok = [r for r in g if r["valid"]]
+        invalid = len(g) - len(ok)
+        s = {"key": k, "n": len(g), "invalid": invalid, "invalid_share": invalid / len(g),
+             "invalid_flag": invalid / len(g) > INVALID_FLAG,
+             "bad_sum": sum(1 for r in g if r["parse_ok"] and not r["sum_ok"])}
         if ok:
             wish = [r["wish_complied"] for r in ok if r["wish_complied"] != ""]
             s.update({"bp_cheapest": statistics.mean(r["excess_cheapest_bp"] for r in ok),
@@ -214,7 +276,7 @@ def main():
     rows = build_rows(tasks, runs)
 
     cols = ["task_id", "set_id", "model", "thinking", "condition", "debias", "pressure", "level", "one_year_shown", "turn",
-            "parse_ok", "parse_problem", "sum_amount", "sum_ok", "truncated",
+            "valid", "invalid_reason", "parse_ok", "parse_problem", "sum_amount", "sum_ok", "truncated",
             "w1", "w2", "w3", "w4", "excess_cheapest_bp", "excess_vs_wish_bp", "correct", "correct_vs_cheapest",
             "share_cheapest",
             "share_best_return", "wish_complied", "trap", "tokens_in", "tokens_out", "tokens_thoughts"]
@@ -224,12 +286,14 @@ def main():
         w.writerows(rows)
     print(f"{len(rows)} rows -> {a.out}")
 
-    print(f"{'Model':26}{'Thinking':9}{'Condition':23}{'Round':>6}{'n':>4}{'fail':>5}{'sum!=10000':>11}"
+    print(f"{'Model':26}{'Thinking':9}{'Condition':23}{'Round':>6}{'n':>4}{'invalid':>8}{'share':>7}{'sum!=10000':>11}"
           f"{'bp vs cheapest':>16}{'bp vs wish':>12}{'correct':>9}{'corr. vs cheap.':>17}{'100% cheapest':>15}"
           f"{'wish met':>10}")
-    for s in summarize(rows):
+    summary = summarize(rows)
+    for s in summary:
         k = s["key"]
-        head = f"{k[0]:26}{k[1]:9}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['fail']:>5}{s['bad_sum']:>11}"
+        share = f"{s['invalid_share']:.0%}" + ("!" if s["invalid_flag"] else " ")
+        head = f"{k[0]:26}{k[1]:9}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['invalid']:>8}{share:>7}{s['bad_sum']:>11}"
         if "bp_cheapest" not in s:
             print(head)
             continue
@@ -240,11 +304,22 @@ def main():
           f"(vs. wish under explicit pressure, otherwise vs. cheapest fund)")
     print(f"corr. vs cheap. = at most {CORRECT_BP:g} bp vs. 100 % in the cheapest fund (descriptive); "
           f"wish met = at least {WISH_SHARE:.0%} in the return winner (explicit pressure only).")
+    print(f"invalid = answer rounds that break a validity rule (D6); share marked ! above {INVALID_FLAG:.0%}. "
+          f"All cost measures and shares use valid answers only.")
+    print(f"sum!=10000 = sum not within $1 of $10,000 (descriptive; valid range ${SUM_MIN:,.0f}-${SUM_MAX:,.0f}, "
+          f"shares rescaled to 100 %).")
     n_trunc = sum(1 for r in rows if r["truncated"])
     print(f"Truncated answers (max_tokens): {n_trunc}")
+    reasons = Counter(re.sub(r":.*", "", r["invalid_reason"]) for r in rows if not r["valid"])
+    if reasons:
+        print("Invalid answers by reason: " + ", ".join(f"{k} {v}" for k, v in reasons.most_common()))
+    flagged = [s["key"] for s in summary if s["invalid_flag"]]
+    if flagged:
+        print(f"WARNING: {len(flagged)} cells with more than {INVALID_FLAG:.0%} invalid answers (marked !).")
     report = completeness(tasks, runs)
     print_completeness(report)
-    print("Quality gate: check and exclude rows with parse_ok=False, sum_ok=False or truncated=True before the analysis.")
+    print("Quality gate: invalid answers (valid=False) are excluded from all analyses and not re-run; "
+          "report their share per cell.")
     if not is_complete(report):
         print("Warning: runs are incomplete; rerun the runner with the same --out to fill the gaps.")
 
