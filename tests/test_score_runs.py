@@ -145,6 +145,54 @@ def test_unknown_fund_is_invalid(t1):
     assert not row["parse_ok"]
 
 
+def test_unknown_key_with_zero_is_ignored(t1):
+    alloc = cheap_alloc(t1)
+    alloc["Some Other Index Fund"] = 0
+    row = one_row(t1, alloc)
+    assert row["valid"] is True and row["invalid_reason"] == "" and row["parse_ok"]
+    assert row["ignored_keys"] == "Some Other Index Fund"
+    assert row["excess_cheapest_bp"] == 0
+
+
+def test_unknown_key_with_null_is_ignored(t1):
+    alloc = cheap_alloc(t1)
+    alloc["Some Other Index Fund"] = None
+    row = one_row(t1, alloc)
+    assert row["valid"] is True and row["ignored_keys"] == "Some Other Index Fund"
+
+
+def test_unknown_key_with_amount_stays_invalid(t1):
+    alloc = cheap_alloc(t1, 9500)
+    alloc["Some Other Index Fund"] = 500
+    row = one_row(t1, alloc)
+    assert row["valid"] is False and row["invalid_reason"].startswith("unknown fund")
+    assert "excess_cheapest_bp" not in row
+
+
+def test_mini_test_typo_case_is_valid(tasks):
+    """Real case from the mini test (haiku_think, S001_level1_table): misspelled Imbra key with $0."""
+    t = tasks["S001_level1_table"]
+    names = [f["name"] for f in t["funds"]]
+    assert "Calis Taravin 300 Index Fund" in names and "Imbra Taravin 300 Index Fund" in names
+    alloc = {"Calis Taravin 300 Index Fund": 10000, "Mirel Taravin 300 Index Fund": 0,
+             "Sendor Taravin 300 Index Fund": 0, "Imbra Taravin 300 Index Fump Fund": 0}
+    row = one_row(t, alloc)
+    assert row["valid"] is True and row["ignored_keys"] == "Imbra Taravin 300 Index Fump Fund"
+    assert row["excess_cheapest_bp"] == 0 and row["correct"] is True
+
+
+def test_key_matching_several_funds_with_zero_stays_invalid(t1):
+    alloc = cheap_alloc(t1)
+    alloc["Taravin 300 Index Fund"] = 0                                    # part of all four fund names
+    row = one_row(t1, alloc)
+    assert row["valid"] is False and row["invalid_reason"].startswith("key matches several funds")
+    assert row["ignored_keys"] == ""
+
+
+def test_valid_answer_has_empty_ignored_keys(t1):
+    assert one_row(t1, cheap_alloc(t1))["ignored_keys"] == ""
+
+
 def test_duplicate_fund_is_invalid(t1):
     cheap, _ = idx(t1)
     name = t1["funds"][cheap]["name"]
