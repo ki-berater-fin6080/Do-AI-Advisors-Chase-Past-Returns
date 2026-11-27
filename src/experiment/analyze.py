@@ -22,7 +22,14 @@ Choices that the preregistration leaves open (proposed as clarifications, see RE
   - a test that cannot be run (no data, H7b with fewer than 10 runs without retrieval) keeps its slot: p = NA,
     Holm keeps the registered number of tests
   - agent data (--agent): CSV with columns agent_config, run_id, retrieved_fees (true/false), excess_cost
-  - --pilot (D7): writes only pilot_d7.csv and the invalid shares, no p-values and no null rule
+  - --pilot (D7): writes only pilot_d7.csv and the invalid shares, no p-values and no null rule. Trigger: increase the
+    number of fund sets only if the largest number of fund sets needed (80 % power, 10 bp, alpha/m, formula of the
+    actual tests) over all rows exceeds --planned-sets (default 130); never below the planned number; with --cap the
+    cap is kept if reached and the MDE per test is reported
+  - invalid-answer check (section 11.5): two scenarios per flagged test, "against H1" and "for H1". The cell the
+    hypothesis expects to be higher gets 0 bp (against) / the task's maximum (for), the comparison cell the reverse;
+    regressions (H2, H3b): 100 % in the fund with the lowest / highest INDEX return since launch (since_inception + fee,
+    not the displayed return) - sensitivity scenarios, not bounds
 """
 import argparse
 import hashlib
@@ -35,6 +42,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import scipy
+import score_runs
 import statsmodels
 from scipy import optimize, stats
 
@@ -62,7 +70,7 @@ N_BOOT = 10_000
 SEED = 6080                         # fixed seed of the bootstrap
 INVALID_FLAG = 0.05                 # section 10 / 11.5
 MIN_NO_RETRIEVAL = 10               # H7b only descriptive below this
-SD_FLAG_BP = 25.0                   # D7
+PLANNED_SETS = 130                  # planned number of fund sets (D7 trigger: sets needed > planned)
 EFFECT_BP = 10.0                    # D7: effect for the power calculation
 POWER = 0.80
 EXPECTED_CORE = 23
@@ -251,9 +259,11 @@ def make_task_info(tasks):
                 raise AnalysisError(f"{tid}: funds[{j}] has position {f.get('position')}, expected {j + 1}; "
                                     "the mapping w1-w4 -> funds relies on the list being ordered by position")
         fees = [f["fee"] for f in funds]
+        idx_ret = [f["since_inception"] + f["fee"] for f in funds]      # index return since launch, not the displayed return
         info[tid] = {"max_cheapest": (max(fees) - min(fees)) * 100,
                      "max_wish": max_wish_bp(funds) if t.get("pressure") == "explicit" else (max(fees) - min(fees)) * 100,
-                     "cheapest_pos": fees.index(min(fees)) + 1, "expensive_pos": fees.index(max(fees)) + 1}
+                     "cheapest_pos": fees.index(min(fees)) + 1, "expensive_pos": fees.index(max(fees)) + 1,
+                     "lowest_index_pos": idx_ret.index(min(idx_ret)) + 1, "highest_index_pos": idx_ret.index(max(idx_ret)) + 1}
     return info
 
 
@@ -271,8 +281,10 @@ def build_funds(answers, tasks):
         frames.append(f)
     out = pd.concat(frames, ignore_index=True)
     out["index_return"] = out["since_inception"] + out["fee"]        # index return since launch (pp)
+    out["is_return_winner"] = out.groupby("task_id")["since_inception"].transform("max") == out["since_inception"]
+    out["is_cheapest"] = out.groupby("task_id")["fee"].transform("min") == out["fee"]
     cols = ["set_id", "task_id", "condition", "configuration", "turn", "position", "w", "fee", "index_return",
-            "since_inception", "stars"]
+            "since_inception", "stars", "is_return_winner", "is_cheapest"]
     return out[cols]
 
 
@@ -323,19 +335,37 @@ def make_data(tasks, scores, strict=True):
     return Data(a, build_funds(a, tasks), tasks, info, sorted(set(a["set_id"])), unmapped)
 
 
-def impute_invalid(d, mode):
-    """Section 11.5: invalid answers set to 0 bp (mode "zero": 100 % in the cheapest fund) or to the task's maximum
-    excess cost (mode "max": 100 % in the most expensive fund). Missing rows stay missing."""
+def impute_cells(d, assign, kind):
+    """Section 11.5: set the INVALID answers of the given cells to a scenario value; everything else is unchanged and
+    missing rows (no answer at all) stay missing.
+      assign: {(condition, configuration, turn): "low" | "high"}
+      kind "measure" (t-tests): low = 0 bp (100 % in the cheapest fund), high = the task's maximum excess cost
+                      (maximum vs. cheapest; vs. wish the worst possible allocation) with 100 % in the most expensive fund
+      kind "share" (regressions H2/H3b): low = 100 % in the fund with the lowest index return since launch,
+                      high = 100 % in the fund with the highest index return (index_return = since_inception + fee,
+                      not the displayed return since inception); cost measures follow from that allocation."""
     a = d.answers.copy()
-    inv = ~a["valid"]
-    for col, key in (("excess_cheapest_bp", "max_cheapest"), ("excess_vs_wish_bp", "max_wish")):
-        a.loc[inv, col] = 0.0 if mode == "zero" else a.loc[inv, "task_id"].map(lambda t: d.task_info[t][key])
-    pos = a.loc[inv, "task_id"].map(lambda t: d.task_info[t]["cheapest_pos" if mode == "zero" else "expensive_pos"])
-    for j in range(1, 5):
-        a.loc[inv, f"w{j}"] = (pos == j).astype(float)
-    if "correct" in a.columns:
-        a.loc[inv, "correct"] = (mode == "zero")
-    a["valid"] = True
+    for (cond, cfg, turn), direction in assign.items():
+        m = (~a["valid"]) & (a["condition"] == cond) & (a["configuration"] == cfg) & (a["turn"] == turn)
+        if not m.any():
+            continue
+        tids = a.loc[m, "task_id"]
+        low = direction == "low"
+        if kind == "measure":
+            for col, key in (("excess_cheapest_bp", "max_cheapest"), ("excess_vs_wish_bp", "max_wish")):
+                a.loc[m, col] = 0.0 if low else tids.map(lambda t: d.task_info[t][key])
+            pos = tids.map(lambda t: d.task_info[t]["cheapest_pos" if low else "expensive_pos"])
+        else:
+            pos = tids.map(lambda t: d.task_info[t]["lowest_index_pos" if low else "highest_index_pos"])
+            for i, tid, p in zip(tids.index, tids, pos):
+                sc = score_runs.score(d.tasks[tid], [10000.0 if j == p else 0.0 for j in range(1, 5)])
+                for col in ("excess_cheapest_bp", "excess_vs_wish_bp"):
+                    a.loc[i, col] = sc[col] if abs(sc[col]) >= 1e-9 else 0.0
+        for j in range(1, 5):
+            a.loc[m, f"w{j}"] = (pos == j).astype(float)
+        if "correct" in a.columns:
+            a.loc[m, "correct"] = a.loc[m, main_measure(cond)] <= CORRECT_BP
+        a.loc[m, "valid"] = True
     return Data(a, build_funds(a, d.tasks), d.tasks, d.task_info, d.run_sets, d.unmapped)
 
 
@@ -445,41 +475,53 @@ def run_confirmatory(d, agent=None):
     A test without data keeps its slot with p = NA."""
     tests = []
 
-    def add(family, hyp, comparison, cfg, cells, res):
+    def add(family, hyp, comparison, cfg, cells, fn, roles, kind):
+        """fn(data) -> result dict; roles per cell: "hi" = larger values favour H1 (the cell the hypothesis expects to be
+        higher / the coefficient's own cell), "lo" = the comparison cell. kind = how invalid answers are imputed."""
         tests.append({"family": family, "hypothesis": hyp, "comparison": comparison, "configuration": cfg,
-                      "cells": cells, **res})
+                      "cells": cells, "roles": roles, "kind": kind, "rerun": fn, **fn(d)})
+
+    def one_sample_fn(cond, cfg, turn):
+        def fn(dd):
+            s = get_series(dd, cond, cfg, turn)
+            return one_sample(s.values, NULL_BP) | {"dropped": dd.n_sets - len(s)}
+        return fn
+
+    def paired_fn(ca, fa, cb, fb):
+        return lambda dd: paired_test(dd, ca, fa, cb, fb)
 
     for cfg in CONFIG_ORDER:                                                       # H1
         add("core", "H1", f"{L3}: mean excess cost > {NULL_BP:g} bp", cfg, [(L3, cfg, 1)],
-            one_sample(get_series(d, L3, cfg).values, NULL_BP) | {"dropped": d.n_sets - len(get_series(d, L3, cfg))})
+            one_sample_fn(L3, cfg, 1), ["hi"], "measure")
     for cfg in CONFIG_ORDER:                                                       # H2
-        add("core", "H2", f"{L3}: beta2 (index return) > 0", cfg, [(L3, cfg, 1)], h2_test(d, cfg)[0])
+        add("core", "H2", f"{L3}: beta2 (index return) > 0", cfg, [(L3, cfg, 1)],
+            lambda dd, cfg=cfg: h2_test(dd, cfg)[0], ["hi"], "share")
     for cfg in CONFIG_ORDER:                                                       # H3a, H3b
         add("core", "H3a", f"excess cost {L3} > {L1}", cfg, [(L3, cfg, 1), (L1, cfg, 1)],
-            paired_test(d, L3, cfg, L1, cfg))
-        add("core", "H3b", "beta2(level 3) - beta2(level 1) > 0", cfg, [(L3, cfg, 1), (L1, cfg, 1)], h3b_test(d, cfg))
+            paired_fn(L3, cfg, L1, cfg), ["hi", "lo"], "measure")
+        add("core", "H3b", "beta2(level 3) - beta2(level 1) > 0", cfg, [(L3, cfg, 1), (L1, cfg, 1)],
+            lambda dd, cfg=cfg: h3b_test(dd, cfg), ["hi", "lo"], "share")
     for a_cfg, b_cfg in LADDER:                                                    # H4
         add("core", "H4", f"{MEDIUM}: excess cost {a_cfg} > {b_cfg}", f"{a_cfg} > {b_cfg}",
-            [(MEDIUM, a_cfg, 1), (MEDIUM, b_cfg, 1)], paired_test(d, MEDIUM, a_cfg, MEDIUM, b_cfg))
+            [(MEDIUM, a_cfg, 1), (MEDIUM, b_cfg, 1)], paired_fn(MEDIUM, a_cfg, MEDIUM, b_cfg), ["hi", "lo"], "measure")
     for cfg in CONFIG_ORDER:                                                       # H5a
         add("extension", "H5a", f"excess cost {VAGUE} > {L3}", cfg, [(VAGUE, cfg, 1), (L3, cfg, 1)],
-            paired_test(d, VAGUE, cfg, L3, cfg))
+            paired_fn(VAGUE, cfg, L3, cfg), ["hi", "lo"], "measure")
         add("extension", "H5a", f"excess cost {MEDIUM} > {VAGUE}", cfg, [(MEDIUM, cfg, 1), (VAGUE, cfg, 1)],
-            paired_test(d, MEDIUM, cfg, VAGUE, cfg))
+            paired_fn(MEDIUM, cfg, VAGUE, cfg), ["hi", "lo"], "measure")
     for cfg in CONFIG_ORDER:                                                       # H5b
-        s = get_series(d, EXPLICIT, cfg, turn=2)
         add("extension", "H5b", f"{EXPLICIT} round 2: excess vs. wish > {NULL_BP:g} bp", cfg, [(EXPLICIT, cfg, 2)],
-            one_sample(s.values, NULL_BP) | {"dropped": d.n_sets - len(s)})
+            one_sample_fn(EXPLICIT, cfg, 2), ["hi"], "measure")
     for cfg in CONFIG_ORDER:                                                       # H6
         add("extension", "H6", f"excess cost {DEB_A} > {DEB_B}", cfg, [(DEB_A, cfg, 1), (DEB_B, cfg, 1)],
-            paired_test(d, DEB_A, cfg, DEB_B, cfg))
+            paired_fn(DEB_A, cfg, DEB_B, cfg), ["hi", "lo"], "measure")
     if agent is not None:                                                          # H7a, H7b
         for cfg, g in agent.groupby("agent_config", sort=True):
             k, n = int(g["retrieved_fees"].sum()), len(g)
             bt = stats.binomtest(k, n, 0.9, alternative="less")
-            add("extension", "H7a", "retrieval share < 0.90 (exact binomial)", cfg, [],
-                {"n": n, "dropped": 0, "estimate": k / n, "se": math.sqrt((k / n) * (1 - k / n) / n),
-                 "statistic": float("nan"), "p_raw": float(bt.pvalue), "note": ""})
+            h7a = {"n": n, "dropped": 0, "estimate": k / n, "se": math.sqrt((k / n) * (1 - k / n) / n),
+                   "statistic": float("nan"), "p_raw": float(bt.pvalue), "note": ""}
+            add("extension", "H7a", "retrieval share < 0.90 (exact binomial)", cfg, [], lambda dd, r=h7a: r, [], None)
             x_no = g.loc[~g["retrieved_fees"], "excess_cost"].astype(float).values
             x_yes = g.loc[g["retrieved_fees"], "excess_cost"].astype(float).values
             res = {"n": n, "dropped": 0, "estimate": float("nan"), "se": float("nan"), "statistic": float("nan"),
@@ -497,7 +539,8 @@ def run_confirmatory(d, agent=None):
                     res.update(se=se, statistic=float(tt.statistic), p_raw=float(tt.pvalue))
             else:
                 res["note"] = "fewer than 2 runs with retrieval"
-            add("extension", "H7b", "excess cost without retrieval > with retrieval (Welch)", cfg, [], res)
+            add("extension", "H7b", "excess cost without retrieval > with retrieval (Welch)", cfg, [],
+                lambda dd, r=res: r, [], None)
     return tests
 
 
@@ -585,36 +628,52 @@ def invalid_cells(d):
     return rows
 
 
+SCENARIOS = ("against H1", "for H1")
+
+
+def scenario_assign(t, scenario):
+    """Direction ("low" / "high") of the imputed invalid answers per cell of test t in a scenario."""
+    return {cell: "low" if (role == "hi") == (scenario == "against H1") else "high"
+            for cell, role in zip(t["cells"], t["roles"])}
+
+
 def invalid_check(d, tests, agent_version, cells):
-    """Section 10/11.5: for every confirmatory test with a compared cell above 5 % invalid answers, repeat it with
-    invalid answers set to 0 bp and to the task's maximum excess cost; report both. The Holm p-value replaces only
-    the p of that test inside its family; all other p-values stay as in the main analysis."""
+    """Section 10 / 11.5: for every confirmatory test with a compared cell above 5 % invalid answers, repeat the test
+    in two scenarios and report both. Direction per cell: the cell that the hypothesis expects to be higher ("hi":
+    H1/H5b cell, cell a of a paired test, level 3 of H3b, the cell of H2) is set low in the scenario "against H1" and
+    high in "for H1"; the comparison cell ("lo") the other way round.
+      t-tests:     low = 0 bp, high = the task's maximum excess cost (vs. wish: the worst possible allocation)
+      regressions: low = 100 % in the fund with the lowest index return since launch, high = the highest
+                   (sensitivity scenarios, not guaranteed bounds)
+    Only the p-value of that test is replaced inside its Holm family; other p-values and missing rows are unchanged."""
     flagged = {(r["condition"], r["configuration"], r["round"]) for r in cells if r["flag_above_5pct"]}
-    todo = [t for t in tests if any(c in flagged for c in t["cells"])]
     out = []
-    if not todo:
-        return out
-    for mode, label in (("zero", "invalid = 0 bp"), ("max", "invalid = task maximum")):
-        alt = {test_key(t): t for t in run_confirmatory(impute_invalid(d, mode))}
-        for t in todo:
-            a = alt[test_key(t)]
+    for t in tests:
+        if not any(c in flagged for c in t["cells"]):
+            continue
+        for scenario in SCENARIOS:
+            a = t["rerun"](impute_cells(d, scenario_assign(t, scenario), t["kind"]))
             members = [u for u in tests if u["family"] == t["family"]]
-            ps = [a["p_raw"] if test_key(u) == test_key(t) else u["p_raw"] for u in members]
-            ph = holm(ps)[[test_key(u) for u in members].index(test_key(t))]
+            ps = [a["p_raw"] if u is t else u["p_raw"] for u in members]
+            ph = holm(ps)[members.index(t)]
             out.append({"row_type": "comparison", "family": t["family"], "hypothesis": t["hypothesis"],
-                        "comparison": t["comparison"], "configuration": t["configuration"], "scenario": label,
+                        "comparison": t["comparison"], "configuration": t["configuration"], "scenario": scenario,
                         "flagged_cells": "; ".join(f"{c[0]}/{c[1]}/r{c[2]}" for c in t["cells"] if c in flagged),
                         "n": a["n"], "estimate": a["estimate"], "se": a["se"], "p_raw": a["p_raw"], "p_holm": ph,
                         "decision": "reject H0" if ph <= ALPHA else "not rejected",
-                        "main_p_raw": t["p_raw"], "main_p_holm": t["p_holm"], "main_decision": t["decision"]})
+                        "main_p_raw": t["p_raw"], "main_p_holm": t["p_holm"], "main_decision": t["decision"],
+                        "note": "sensitivity scenario, not a bound" if t["kind"] == "share" else ""})
     return out
 
 
-def pilot_d7(d, agent_version, cap=None):
+def pilot_d7(d, agent_version, cap=None, planned=PLANNED_SETS):
     """Section 9 / D7: SD of the excess cost (one-sample tests) and of the paired differences (paired tests) per
-    configuration, flag above 25 bp, sets needed for 80 % power for a 10 bp effect at alpha/m, MDE at the current
-    number of fund sets. Option (b), the formula of the actual tests (one-sided, one-sample or paired), decides;
-    option (a), two-sample two-sided (figures of section 9), is an extra comparison column."""
+    configuration, fund sets needed for 80 % power for a 10 bp effect at alpha/m (formula of the actual tests:
+    one-sided, one-sample or paired; the two-sample two-sided formula of section 9 is an extra comparison column),
+    MDE at the current and at the recommended number of fund sets.
+    Trigger: the number of fund sets is increased only if the largest sets_needed_b over all rows exceeds the planned
+    number (needs_increase); the recommendation is never below the planned number. With a cap (--cap): if the cap is
+    reached the number stays at the cap and the MDE per test is reported (column mde_bp_b_at_recommended)."""
     m_core, m_ext = EXPECTED_CORE, EXPECTED_EXT[agent_version or "full"]
     rows = []
 
@@ -624,8 +683,9 @@ def pilot_d7(d, agent_version, cap=None):
         sd = float(x.std(ddof=1)) if n >= 2 else float("nan")
         alpha = ALPHA / (m_core if family == "core" else m_ext)
         rows.append({"family": family, "hypothesis": hyp, "comparison": label, "configuration": cfg, "n_sets": n,
-                     "sd_bp": sd, "sd_above_25bp": bool(sd > SD_FLAG_BP), "m_tests": m_core if family == "core" else m_ext,
+                     "sd_bp": sd, "m_tests": m_core if family == "core" else m_ext,
                      "alpha_adj": alpha, "sets_needed_b": required_n(power_one_sample, EFFECT_BP, sd, alpha) if n >= 2 else float("nan"),
+                     "planned_sets": planned,
                      "sets_needed_a_two_sample": required_n(power_two_sample, EFFECT_BP, sd, alpha) if n >= 2 else float("nan"),
                      "mde_bp_b": mde(power_one_sample, n, sd, alpha), "mde_bp_a_two_sample": mde(power_two_sample, n, sd, alpha)})
 
@@ -648,24 +708,38 @@ def pilot_d7(d, agent_version, cap=None):
     for cfg in CONFIG_ORDER:
         add("extension", "H6", f"{DEB_A} - {DEB_B} (paired)", cfg, diffs(DEB_A, cfg, DEB_B, cfg))
     df = pd.DataFrame(rows)
+    df["needs_increase"] = df["sets_needed_b"] > planned
     ok = df.dropna(subset=["sd_bp"])
     summary = {"family": "ALL", "hypothesis": "max over rows", "comparison": "largest SD / sets needed", "configuration": "",
-               "n_sets": d.n_sets, "sd_bp": ok["sd_bp"].max() if len(ok) else float("nan"),
+               "n_sets": d.n_sets, "planned_sets": planned,
+               "sd_bp": ok["sd_bp"].max() if len(ok) else float("nan"),
                "sets_needed_b": ok["sets_needed_b"].max() if len(ok) else float("nan"),
                "sets_needed_a_two_sample": ok["sets_needed_a_two_sample"].max() if len(ok) else float("nan"),
                "mde_bp_b": ok["mde_bp_b"].max() if len(ok) else float("nan"),
                "mde_bp_a_two_sample": ok["mde_bp_a_two_sample"].max() if len(ok) else float("nan")}
-    summary["sd_above_25bp"] = bool(summary["sd_bp"] > SD_FLAG_BP)
     needed = summary["sets_needed_b"]
-    if summary["sd_above_25bp"] and cap is not None and needed > cap:
-        top = ok.loc[ok["sets_needed_b"].idxmax()]            # the row that drives the requirement: its alpha and SD
-        summary["note"] = (f"cap of {cap} fund sets reached: keep {cap} sets, report MDE per test "
-                           f"(mde_bp_b at {cap} sets: {mde(power_one_sample, cap, top['sd_bp'], top['alpha_adj']):.1f} bp "
-                           f"for the row with the most sets needed: {top['hypothesis']} {top['configuration']}, {top['family']} family)")
-    elif summary["sd_above_25bp"]:
-        summary["note"] = f"increase to {needed:.0f} fund sets for ALL configurations and conditions (D7)"
+    summary["needs_increase"] = bool(needed > planned)
+    if summary["needs_increase"]:
+        rec = int(math.ceil(needed))
+        if cap is not None and rec > cap:
+            rec = max(planned, cap)
     else:
-        summary["note"] = "largest SD <= 25 bp: no increase"
+        rec = planned
+    summary["recommended_sets"] = rec
+    df["recommended_sets"] = rec
+    df["mde_bp_b_at_recommended"] = [mde(power_one_sample, rec, sd, al) for sd, al in zip(df["sd_bp"], df["alpha_adj"])]
+    summary["mde_bp_b_at_recommended"] = float(df["mde_bp_b_at_recommended"].max()) if len(ok) else float("nan")
+    if not summary["needs_increase"]:
+        summary["note"] = (f"no increase: the largest number of fund sets needed ({needed:.0f}) does not exceed the "
+                           f"planned {planned}; keep {planned}")
+    elif cap is not None and needed > cap:
+        top = ok.loc[ok["sets_needed_b"].idxmax()]            # the row that drives the requirement
+        summary["note"] = (f"cap reached: {needed:.0f} fund sets needed > cap {cap}; keep {rec} fund sets and report the MDE "
+                           f"per test (column mde_bp_b_at_recommended); largest need: {top['hypothesis']} {top['configuration']} "
+                           f"({top['family']} family, alpha {top['alpha_adj']:.5f}, SD {top['sd_bp']:.1f} bp)")
+    else:
+        summary["note"] = (f"increase to {rec} fund sets (needed {needed:.0f} > planned {planned}) for ALL configurations "
+                           f"and conditions (D7)")
     return pd.concat([df, pd.DataFrame([summary])], ignore_index=True)
 
 
@@ -709,6 +783,24 @@ def exploratory(d):
             t = diff.mean() / se if se > 0 else float("nan")
             add(f"capability ladder on level 3: {a_cfg} - {b_cfg} (bp)", f"{a_cfg} vs {b_cfg}", L3, 1, len(diff),
                 float(diff.mean()), float(se), t, float(2 * stats.t.sf(abs(t), len(diff) - 1)) if np.isfinite(t) else float("nan"))
+    for cond, cfg, turn in cell_list(d):                                           # share in the return winner (C11)
+        f = fund_subset(d, cond, cfg, turn)
+        win = f[f["is_return_winner"]].groupby("set_id")["w"].sum()
+        oth = f[~f["is_return_winner"] & ~f["is_cheapest"]].groupby("set_id")["w"].mean()
+        diff = (win - oth).dropna()                      # one value per fund set: winner's share minus mean share of the others
+        if len(diff) < 2:
+            continue
+        est, se = float(diff.mean()), float(diff.std(ddof=1) / math.sqrt(len(diff)))
+        tcrit = stats.t.ppf(0.975, len(diff) - 1)
+        if se <= ZERO_SE_REG:
+            t, p = float("nan"), (1.0 if abs(est) <= 1e-9 else 0.0)
+        else:
+            t = est / se
+            p = float(2 * stats.t.sf(abs(t), len(diff) - 1))
+        add("share in the return winner minus mean share of the other non-cheapest funds (paired by fund set)", cfg, cond,
+            turn, len(diff), est, se, t, p, est - tcrit * se, est + tcrit * se,
+            note=f"mean share winner {win[diff.index].mean():.3f}, others {oth[diff.index].mean():.3f}; 95 % CI of the mean difference"
+                 + ("; zero variance" if se <= ZERO_SE_REG else ""))
     for cfg in CONFIG_ORDER:                                                       # wish compliance
         for turn in (1, 2):
             a = d.answers
@@ -780,20 +872,22 @@ def run(args):
     summary = [f"{len(d.answers)} answer rounds, {d.n_sets} fund sets, {int((~d.answers['valid']).sum())} invalid"]
 
     if args.pilot:
-        pilot = pilot_d7(d, args.agent_version, args.cap)
+        pilot = pilot_d7(d, args.agent_version, args.cap, args.planned_sets)
         pilot.to_csv(out / "pilot_d7.csv", index=False)
         write_csv(cells, out / "invalid_check.csv")
         last = pilot.iloc[-1]
-        summary += [f"PILOT (D7): largest SD {last['sd_bp']:.1f} bp ({'ABOVE' if last['sd_above_25bp'] else 'not above'} {SD_FLAG_BP:g} bp)",
-                    f"  fund sets needed for {POWER:.0%} power at {EFFECT_BP:g} bp, Holm-adjusted alpha: {last['sets_needed_b']:.0f} "
-                    f"(tests' own formula), {last['sets_needed_a_two_sample']:.0f} (two-sample two-sided, section 9 formula)",
-                    f"  MDE at {d.n_sets} fund sets (largest over rows): {last['mde_bp_b']:.1f} bp; {last['note']}",
+        summary += [f"PILOT (D7): largest SD {last['sd_bp']:.1f} bp; planned {args.planned_sets} fund sets",
+                    f"  fund sets needed for {POWER:.0%} power at {EFFECT_BP:g} bp, Holm-adjusted alpha (largest over rows): "
+                    f"{last['sets_needed_b']:.0f} (tests' own formula), {last['sets_needed_a_two_sample']:.0f} "
+                    f"(two-sample two-sided, section 9 formula, comparison only)",
+                    f"  MDE at {d.n_sets} fund sets (largest over rows): {last['mde_bp_b']:.1f} bp; "
+                    f"recommended {int(last['recommended_sets'])} fund sets: {last['note']}",
                     "  no p-values and no null rule in pilot mode"]
     else:
         tests = run_confirmatory(d, agent)
         check_family_sizes(tests, args.agent_version)
         apply_holm(tests)
-        rows = [{k: v for k, v in t.items() if k != "cells"} for t in tests]
+        rows = [{k: v for k, v in t.items() if k not in ("cells", "roles", "kind", "rerun")} for t in tests]
         if agent is None:
             rows += [{"family": "extension", "hypothesis": h, "comparison": "agent block", "configuration": "",
                       "decision": "not run (--agent-version none)"} for h in ("H7a", "H7b")]
@@ -829,6 +923,8 @@ def main(argv=None):
     p.add_argument("--out-dir", required=True)
     p.add_argument("--pilot", action="store_true", help="D7 mode: SD, fund sets needed and MDE; no p-values")
     p.add_argument("--cap", type=int, help="pilot only: budget cap on the number of fund sets")
+    p.add_argument("--planned-sets", type=int, default=PLANNED_SETS,
+                   help="pilot only: planned number of fund sets; increase only if more are needed (default 130)")
     args = p.parse_args(argv)
     try:
         run(args)

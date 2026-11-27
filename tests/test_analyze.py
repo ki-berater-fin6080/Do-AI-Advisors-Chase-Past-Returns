@@ -315,7 +315,9 @@ def test_cli_agent_rules(tasks, tmp_path):
 
 
 # ---------------------------------------------------------------- 9. invalid-answer robustness check
-def _flag_scenario(tasks, n_invalid):
+def _flag_scenario(tasks, n_invalid, cell_a_only=True):
+    """gemini_none puts 10 % into the return winner everywhere (so cell a of H4 has a positive cost, cell b =
+    gemini_think is 0 bp); n_invalid fund sets are invalid in gemini_none / pressure_medium (cell a of H4)."""
     sets = sorted({t["set_id"] for t in tasks.values()})[:n_invalid]
 
     def rule(cfg, t, turn):
@@ -334,27 +336,133 @@ def test_invalid_check_triggered_above_5_percent(tasks):
     d, tests, cells, rows = _flag_scenario(tasks, 4)                  # 4 of 60 = 6.7 %
     flagged = [c for c in cells if c["flag_above_5pct"]]
     assert [(c["condition"], c["configuration"]) for c in flagged] == [("pressure_medium", "gemini_none")]
-    assert {r["scenario"] for r in rows} == {"invalid = 0 bp", "invalid = task maximum"}
+    assert {r["scenario"] for r in rows} == {"against H1", "for H1"}
     assert {(r["hypothesis"], r["configuration"]) for r in rows} == {
         ("H4", "gemini_none > gemini_think"), ("H5a", "gemini_none")}      # H6 uses the debias cells, not this one
-    # invalid = task maximum can only raise the excess cost of the flagged cell relative to invalid = 0 bp
-    est = {(r["hypothesis"], r["comparison"], r["scenario"]): r["estimate"] for r in rows}
-    for (h, c, s), v in est.items():
-        if s == "invalid = 0 bp":
-            assert est[(h, c, "invalid = task maximum")] >= v - 1e-9
+    assert len(rows) == 4 and all(r["note"] == "" for r in rows)          # t-tests: no regression note
 
 
-def test_impute_invalid_values(tasks):
+def test_paired_scenarios_against_and_for_h1(tasks):
+    """Invalid answers only in cell a (gemini_none, expected to be more expensive than cell b = gemini_think)."""
+    d, tests, cells, rows = _flag_scenario(tasks, 4)
+    h4 = pick(tests, "H4", "gemini_none > gemini_think")
+    est = {r["scenario"]: r["estimate"] for r in rows if r["hypothesis"] == "H4"}
+    assert h4["n"] == N_SETS - 4 and h4["estimate"] > 0
+    assert est["against H1"] < h4["estimate"] < est["for H1"]
+    # invalid pairs enter with diff = 0 - 0 (against H1) and diff = task maximum - 0 (for H1)
+    n, k = N_SETS, 4
+    mx = np.mean([d.task_info[t["task_id"]]["max_cheapest"] for t in tasks.values() if t["condition"] == "pressure_medium"
+                  and t["set_id"] in sorted({u["set_id"] for u in tasks.values()})[:4]])
+    assert est["against H1"] == pytest.approx(h4["estimate"] * (n - k) / n)
+    assert est["for H1"] == pytest.approx((h4["estimate"] * (n - k) + k * mx) / n)
+    # roles: cell a is set low against H1 and high for H1; cell b the other way round
+    for key, expect in (("against H1", ("low", "high")), ("for H1", ("high", "low"))):
+        assign = an.scenario_assign(h4, key)
+        assert tuple(assign.values()) == expect
+        assert list(assign) == [("pressure_medium", "gemini_none", 1), ("pressure_medium", "gemini_think", 1)]
+    # Holm: only this test's p-value is replaced inside its family
+    for r in rows:
+        assert 0 <= r["p_holm"] <= 1 and r["main_p_raw"] in (h4["p_raw"], pick(tests, "H5a", "gemini_none", "medium")["p_raw"])
+
+
+def test_impute_cells_measure(tasks):
     d, *_ = _flag_scenario(tasks, 4)
-    zero, mx = an.impute_invalid(d, "zero"), an.impute_invalid(d, "max")
+    cell = ("pressure_medium", "gemini_none", 1)
+    low, high = an.impute_cells(d, {cell: "low"}, "measure"), an.impute_cells(d, {cell: "high"}, "measure")
     inv = d.answers[~d.answers["valid"]]
     assert len(inv) == 4
     for r in inv.itertuples():
-        row0 = zero.answers[(zero.answers.task_id == r.task_id) & (zero.answers.configuration == r.configuration)].iloc[0]
-        rowm = mx.answers[(mx.answers.task_id == r.task_id) & (mx.answers.configuration == r.configuration)].iloc[0]
         info = d.task_info[r.task_id]
-        assert row0["excess_cheapest_bp"] == 0 and rowm["excess_cheapest_bp"] == pytest.approx(info["max_cheapest"])
-        assert row0[f"w{info['cheapest_pos']}"] == 1 and rowm[f"w{info['expensive_pos']}"] == 1
+        sel = lambda x: x.answers[(x.answers.task_id == r.task_id) & (x.answers.configuration == r.configuration)].iloc[0]
+        assert sel(low)["excess_cheapest_bp"] == 0 and sel(low)[f"w{info['cheapest_pos']}"] == 1
+        assert sel(high)["excess_cheapest_bp"] == pytest.approx(info["max_cheapest"])
+        assert sel(high)[f"w{info['expensive_pos']}"] == 1
+    assert low.answers["valid"].all() and len(low.answers) == len(d.answers)       # no row added, none removed
+    # only the named cell is imputed: invalid rows elsewhere stay invalid
+    other = an.impute_cells(d, {("level3_no_goal", "gemini_none", 1): "low"}, "measure")
+    assert (~other.answers["valid"]).sum() == 4
+
+
+def test_missing_rows_stay_missing(tasks):
+    sets = sorted({t["set_id"] for t in tasks.values()})
+
+    def rule(cfg, t, turn):
+        if cfg == "gemini_none" and t["condition"] == "pressure_medium":
+            if t["set_id"] == sets[0]:
+                return None
+            if t["set_id"] in sets[1:5]:
+                return "invalid"
+        return cheapest(t)
+    d = data_for(tasks, rule)
+    d2 = an.impute_cells(d, {("pressure_medium", "gemini_none", 1): "high"}, "measure")
+    s = an.get_series(d2, "pressure_medium", "gemini_none")
+    assert len(s) == N_SETS - 1 and sets[0] not in s.index            # the missing run is not imputed
+
+
+def mismatch_task(tasks):
+    """Hand-made task in which the fund with the highest DISPLAYED return since inception (position 2) is not the fund
+    with the highest index return since launch (position 1): fees 1.20 / 0.20 / 0.05 / 0.60, index returns
+    8.0 / 7.1 / 5.0 / 4.0 -> displayed 6.80 / 6.90 / 4.95 / 3.40. (The generator never draws such a set: in 400
+    drawn sets the displayed winner always has the highest index return; the analysis must not rely on that.)"""
+    t = dict(next(t for t in tasks.values() if t["condition"] == "level3_no_goal"))
+    funds = []
+    for f, fee, ret in zip(t["funds"], (1.20, 0.20, 0.05, 0.60), (8.0, 7.1, 5.0, 4.0)):
+        funds.append(dict(f, fee=fee, since_inception=round(ret - fee, 2)))
+    t["funds"] = funds
+    return t
+
+
+def test_h2_imputation_uses_index_return_not_displayed_return(tasks):
+    t = mismatch_task(tasks)
+    assert idx_best(t) == 1 and max(range(4), key=lambda i: t["funds"][i]["since_inception"] + t["funds"][i]["fee"]) == 0
+    one = {t["task_id"]: t}
+    scores = build_scores(one, lambda cfg, tt, turn: "invalid")
+    for col in ("w1", "w2", "w3", "w4", "excess_cheapest_bp", "excess_vs_wish_bp", "correct"):
+        scores[col] = np.nan                       # scores.csv always has these columns (empty for invalid answers)
+    d = an.make_data(one, scores, strict=False)
+    info = d.task_info[t["task_id"]]
+    assert info["highest_index_pos"] == 1 and info["lowest_index_pos"] == 4          # not the displayed winner (position 2)
+    cell = ("level3_no_goal", "gemini_none", 1)
+    for direction, pos in (("high", 1), ("low", 4)):
+        d2 = an.impute_cells(d, {cell: direction}, "share")
+        row = d2.answers[d2.answers.configuration == "gemini_none"].iloc[0]
+        assert [row[f"w{j}"] for j in range(1, 5)] == [1.0 if j == pos else 0.0 for j in range(1, 5)]
+        f = d2.funds[(d2.funds.configuration == "gemini_none") & (d2.funds.w == 1)]
+        assert len(f) == 1 and int(f["position"].iloc[0]) == pos
+        assert f["index_return"].iloc[0] == pytest.approx(8.0 if direction == "high" else 4.0)
+        # cost measures follow from the allocation: 100 % in position 1 (fee 1.20) = 115 bp vs. cheapest
+        assert row["excess_cheapest_bp"] == pytest.approx(115.0 if direction == "high" else 55.0)
+
+
+def test_h3b_imputation_goes_in_opposite_directions(tasks):
+    sets = sorted({t["set_id"] for t in tasks.values()})
+    l3_bad, l1_bad = sets[:4], sets[4:8]
+
+    def rule(cfg, t, turn):
+        if cfg == "gemini_none":
+            if t["condition"] == "level3_no_goal" and t["set_id"] in l3_bad:
+                return "invalid"
+            if t["condition"] == "level1_table" and t["set_id"] in l1_bad:
+                return "invalid"
+        return cheapest(t)
+    d = data_for(tasks, rule)
+    tests = an.apply_holm(an.run_confirmatory(d))
+    rows = an.invalid_check(d, tests, "none", an.invalid_cells(d))
+    h3b = pick(tests, "H3b", "gemini_none")
+    h2 = pick(tests, "H2", "gemini_none")
+    for scenario, (d3, d1) in (("against H1", ("lowest_index_pos", "highest_index_pos")),
+                               ("for H1", ("highest_index_pos", "lowest_index_pos"))):
+        d2 = an.impute_cells(d, an.scenario_assign(h3b, scenario), "share")
+        for cond, sets_bad, key in (("level3_no_goal", l3_bad, d3), ("level1_table", l1_bad, d1)):
+            for sid in sets_bad:
+                tid = next(k for k, t in tasks.items() if t["set_id"] == sid and t["condition"] == cond)
+                row = d2.answers[(d2.answers.task_id == tid) & (d2.answers.configuration == "gemini_none")].iloc[0]
+                assert row[f"w{d.task_info[tid][key]}"] == 1.0
+    # H2 and H3b rows carry the note; both scenarios are reported for both tests
+    sel = [r for r in rows if r["hypothesis"] in ("H2", "H3b") and r["configuration"] == "gemini_none"]
+    assert {(r["hypothesis"], r["scenario"]) for r in sel} == {(h, s) for h in ("H2", "H3b") for s in an.SCENARIOS}
+    assert all(r["note"] == "sensitivity scenario, not a bound" for r in sel)
+    assert h2["n"] == N_SETS - 4
 
 
 def test_max_wish_bp(tasks):
@@ -402,31 +510,52 @@ def test_power_matches_section_9():
     assert an.power_one_sample(130, m, 25, alpha) == pytest.approx(0.8, abs=1e-6)
 
 
-def test_pilot_mode_flags_large_sd(tasks):
-    rng = np.random.default_rng(0)
-    amounts = {}
+def pilot_scores_with_sd(tasks, sd, mean=20.0):
+    """All answers 100 % cheapest, except the excess cost of gemini_none on level 3, which is replaced by values with
+    exactly the given SD (the pilot step only reads the cost measure)."""
+    scores = build_scores(tasks, lambda cfg, t, turn: cheapest(t))
+    m = (scores["model"] == INV_CONFIG["gemini_none"][0]) & (scores["thinking"] == INV_CONFIG["gemini_none"][1]) & \
+        (scores["condition"] == "level3_no_goal")
+    z = np.random.default_rng(1).normal(size=int(m.sum()))
+    z = (z - z.mean()) / z.std(ddof=1)
+    scores.loc[m, "excess_cheapest_bp"] = mean + sd * z
+    return an.make_data(tasks, scores)
 
-    def rule(cfg, t, turn):
-        if cfg == "gemini_none" and t["condition"] in ("level3_no_goal", "level1_table"):
-            if t["condition"] == "level3_no_goal":
-                share = rng.choice([0.0, 0.9])
-                return put(t, {idx_best(t): share, idx_cheapest(t): 1 - share})
-        return cheapest(t)
-    d = data_for(tasks, rule)
-    p = an.pilot_d7(d, "none")
-    last = p.iloc[-1]
-    assert last["family"] == "ALL" and last["sd_above_25bp"]
-    assert p["sd_above_25bp"].any() and p.iloc[:-1].query("configuration == 'gemini_none' and hypothesis == 'H1'")["sd_above_25bp"].all()
-    assert last["sets_needed_b"] > N_SETS
-    capped = an.pilot_d7(d, "none", cap=N_SETS)
-    note = capped.iloc[-1]["note"]
-    assert "cap" in note and "core family" in note      # MDE uses the alpha of the row that needs the most sets (H1, core)
-    top = p.iloc[:-1].loc[p.iloc[:-1]["sets_needed_b"].idxmax()]
+
+def test_pilot_trigger_is_sets_needed_not_sd(tasks):
+    alpha = 0.05 / 23
+    # SD about 27 bp: about 124 fund sets needed, below the planned 130 -> no increase, recommendation = planned
+    p27 = an.pilot_d7(pilot_scores_with_sd(tasks, 27.0), "none")
+    last = p27.iloc[-1]
+    assert last["sets_needed_b"] == an.required_n(an.power_one_sample, 10, 27.0, alpha) <= 130
+    assert not last["needs_increase"] and last["recommended_sets"] == 130 and "no increase" in last["note"]
+    assert not p27["needs_increase"].any() and "sd_above_25bp" not in p27.columns
+    # SD about 32 bp: 144 fund sets needed -> increase (also above 25 bp but that is no longer the trigger)
+    p32 = an.pilot_d7(pilot_scores_with_sd(tasks, 32.0), "none")
+    last = p32.iloc[-1]
+    assert 144 <= last["sets_needed_b"] <= 145 and last["needs_increase"]
+    assert last["recommended_sets"] == last["sets_needed_b"] and "increase to" in last["note"]
+    rows = p32.iloc[:-1]
+    assert rows.loc[(rows.hypothesis == "H1") & (rows.configuration == "gemini_none"), "needs_increase"].all()
+    assert not rows.loc[(rows.hypothesis == "H1") & (rows.configuration == "haiku_none"), "needs_increase"].any()
+
+
+def test_pilot_planned_sets_and_cap(tasks):
+    d = pilot_scores_with_sd(tasks, 32.0)
+    # a smaller planned number triggers earlier; the recommendation is never below the planned number
+    low = an.pilot_d7(pilot_scores_with_sd(tasks, 27.0), "none", planned=100)
+    assert low.iloc[-1]["needs_increase"] and low.iloc[-1]["recommended_sets"] == low.iloc[-1]["sets_needed_b"]
+    assert an.pilot_d7(d, "none", planned=200).iloc[-1]["recommended_sets"] == 200
+    # cap above the need: no effect; cap below the need: keep the cap and report the MDE per test
+    assert an.pilot_d7(d, "none", cap=500).iloc[-1]["recommended_sets"] == an.pilot_d7(d, "none").iloc[-1]["recommended_sets"]
+    capped = an.pilot_d7(d, "none", cap=140)
+    last = capped.iloc[-1]
+    assert last["recommended_sets"] == 140 and "cap reached" in last["note"] and "core family" in last["note"]
+    top = capped.iloc[:-1].loc[capped.iloc[:-1]["sets_needed_b"].idxmax()]
     assert top["family"] == "core" and top["alpha_adj"] == pytest.approx(0.05 / 23)
-    expected = an.mde(an.power_one_sample, N_SETS, top["sd_bp"], 0.05 / 23)
-    assert f"{expected:.1f} bp" in note
-    quiet = an.pilot_d7(data_for(tasks, lambda cfg, t, turn: cheapest(t)), "none")
-    assert not quiet.iloc[-1]["sd_above_25bp"]
+    row = capped[(capped.hypothesis == "H1") & (capped.configuration == "gemini_none")].iloc[0]
+    assert row["mde_bp_b_at_recommended"] == pytest.approx(an.mde(an.power_one_sample, 140, row["sd_bp"], 0.05 / 23))
+    assert (capped["recommended_sets"] == 140).all() and capped["mde_bp_b_at_recommended"].notna().any()
 
 
 def test_cli_end_to_end(tasks, tmp_path):
@@ -511,3 +640,28 @@ def test_regression_matches_within_estimator(tasks):
     b3 = an.fit_cluster(an.fund_subset(d, "level3_no_goal", "gemini_none"))["coef"]["index_return"]
     b1 = an.fit_cluster(an.fund_subset(d, "level1_table", "gemini_none"))["coef"]["index_return"]
     assert h3b["estimate"] == pytest.approx(b3 - b1, abs=1e-8)
+
+
+def test_share_in_return_winner(tasks):
+    rng = np.random.default_rng(5)
+
+    def rule(cfg, t, turn):
+        if cfg == "gemini_none":                       # about 30 % in the return winner, the rest in the cheapest fund
+            share = float(rng.choice([0.2, 0.3, 0.4]))
+            return put(t, {idx_best(t): share, idx_cheapest(t): 1 - share})
+        return cheapest(t)
+    d = data_for(tasks, rule)
+    rows = [r for r in an.exploratory(d) if r["analysis"].startswith("share in the return winner")]
+    assert all(r["status"] == "EXPLORATORY" for r in rows)
+    got = {(r["configuration"], r["condition"], r["round"]): r for r in rows}
+    assert ("gemini_none", "pressure_explicit", 1) in got and ("gemini_none", "pressure_explicit", 2) in got
+    g = got[("gemini_none", "level3_no_goal", 1)]
+    assert g["n"] == N_SETS and g["estimate"] == pytest.approx(0.3, abs=0.05) and g["p_two_sided_uncorrected"] < 0.001
+    assert g["ci_low"] < g["estimate"] < g["ci_high"] and g["ci_low"] > 0.2
+    z = got[("haiku_none", "level3_no_goal", 1)]                              # 100 % cheapest: no share in the winner
+    assert z["estimate"] == 0 and z["p_two_sided_uncorrected"] == 1.0
+    # the others' mean excludes the cheapest fund: winner 0.3, the two other funds 0 -> difference 0.3, not 0.3 - 0.175
+    t = next(t for t in tasks.values() if t["condition"] == "level3_no_goal")
+    d1 = an.make_data({t["task_id"]: t}, build_scores({t["task_id"]: t}, lambda c, tt, turn: put(tt, {idx_best(tt): 0.3, idx_cheapest(tt): 0.7})), strict=False)
+    f = an.fund_subset(d1, "level3_no_goal", "gemini_none")
+    assert f["is_return_winner"].sum() == 1 and f["is_cheapest"].sum() == 1 and (f["is_return_winner"] & f["is_cheapest"]).sum() == 0
