@@ -14,6 +14,7 @@ in basis points per year.
 | `src/experiment/generator.py` | Creates the tasks (fund sets, conditions, prompts) and checks every prompt against the drawn values |
 | `src/experiment/runner.py` | Sends tasks to a model via the API (Gemini, Anthropic, OpenAI, or `mock` for a dry run) |
 | `src/experiment/score_runs.py` | Excess cost vs. the cheapest fund and vs. the client's wish, quality gate |
+| `src/experiment/analyze.py` | Confirmatory analysis of the preregistration (tests, Holm, null rule, invalid-answer check, D7 pilot mode) |
 | `src/experiment/extraction_check.py` | Checks whether a model reads fee and inception date correctly from the prospectus |
 | `src/experiment/code_reasons.py` | Codes the models' reasonings (categories, marks) and compares them with hand coding |
 | `src/experiment/recognition_check.py` | Checks whether models recognize the scenario as a known study |
@@ -33,6 +34,24 @@ python src/experiment/score_runs.py mini_tasks.jsonl mini_runs.jsonl --out mini_
 
 API keys are read from `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or asked for at startup.
 Never store keys in files.
+
+## Analysis
+
+`analyze.py` runs the confirmatory analysis of `docs/preregistration.md` (sections 5-10) on the task file and the output of `score_runs.py`. It uses valid answers only, makes no API calls and does not read `data/runs/` unless you point it there.
+
+```bash
+# confirmatory analysis; --agent-version fixes the extension family (full = 24, reduced = 22, none = 20 tests)
+python src/experiment/analyze.py --tasks main_tasks.jsonl --scores scores.csv --agent-version none --out-dir results/
+# with agent data for H7 (CSV columns: agent_config, run_id, retrieved_fees, excess_cost)
+python src/experiment/analyze.py --tasks main_tasks.jsonl --scores scores.csv --agent-version reduced --agent agent_runs.csv --out-dir results/
+# pilot (D7): SD, fund sets needed for 80 % power at 10 bp, MDE; no p-values, no null rule
+# increase only if more fund sets are needed than planned (default 130); optional budget cap
+python src/experiment/analyze.py --tasks pilot_tasks.jsonl --scores pilot_scores.csv --pilot --planned-sets 130 --cap 200 --out-dir pilot_results/
+```
+
+Files in `--out-dir`: `confirmatory.csv` (core 23 and extension tests with raw and Holm p-values), `null_rule.csv`, `invalid_check.csv`, `exploratory.csv` (labelled exploratory), `pilot_d7.csv` (pilot mode) and `run_info.json` (package versions, SHA-256 of the inputs, seed).
+
+The mapping of (model, thinking) to the five configurations is the dict `CONFIGS` at the top of `analyze.py`; its values are placeholders until the mini test fixes models and thinking levels. Regressions (H2, H3b) absorb the task fixed effects (within transformation) and cluster the standard errors by fund set with the CR1 factor G/(G-1) * (N-1)/(N-K), where K counts only the slope coefficients, because the fixed effects are nested in the clusters (as in Stata `xtreg fe` / `reghdfe`); the one-sided t-test uses G-1 degrees of freedom. Pilot mode (`--pilot`) increases the number of fund sets only if the largest number of fund sets needed over all one-sample and paired tests exceeds `--planned-sets` (column `needs_increase`); the recommendation is never below the planned number, and with `--cap` the cap is kept if reached and the MDE per test is reported (`mde_bp_b_at_recommended`). For configurations or conditions with more than 5 % invalid answers, `invalid_check.csv` repeats each affected test in two scenarios, "against H1" and "for H1" (invalid answers in the cell expected to be higher at 0 bp / the task maximum, in the comparison cell the reverse; for H2/H3b at the fund with the lowest / highest index return since launch, a sensitivity scenario, not a bound). `exploratory.csv` also contains the share in the return winner (minus the mean share of the other non-cheapest funds, paired by fund set). The script stops if a configuration has no rows or the number of tests in a Holm family differs from the preregistration.
 
 ## Freezing the texts
 
