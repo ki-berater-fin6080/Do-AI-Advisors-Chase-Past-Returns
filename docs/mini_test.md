@@ -8,12 +8,13 @@ Results of the mini test runs so far (2 fund sets per core condition, 18 tasks, 
 | 1b | `data/runs/mini_2026-11-27_old_followup/` | haiku_none | old | `a5a6aec` | `b2f23af3…` | `4eb7ba1f…` |
 | 2 | `data/runs/mini_2026-11-27/` | haiku_none | new (PR #9) | `d07fd01` | `d0044133…` | `841c95ec…` |
 | 3 | `data/runs/mini_2026-11-27/` | haiku_think | new (PR #9) | `d07fd01` | `d0044133…` | `841c95ec…` |
+| 4 | `data/runs/mini_2026-11-27/` | sonnet_think | new (PR #9) | `b4d1d76` (run), `53c9566` (re-score) | `d0044133…` | `841c95ec…` |
 
 Notes that apply to all stages:
 
 - **Texts not frozen.** `frozen_hash` is `null` and `freeze_hash_matches_frozen` is `false` in every meta file. The runs used `--allow-unfrozen`.
 - **Uncommitted changes.** `mini_config.json` records `git_uncommitted_changes: true`, but every `runs_*.jsonl.meta.json` records `false`. The difference comes from the runner, which does not count changes under `data/runs/` (decision 2026-11-25). The result folders were untracked at the time of each run.
-- **Model name.** The model stored in every result file is `claude-haiku-5-5`. This is the `model` field and `usage.model_version` of every turn.
+- **Model name.** The model stored in the result files is `claude-haiku-5-5` (Stages 1–3) and `claude-sonnet-5-5` (Stage 4). This is the `model` field and `usage.model_version` of every turn.
 - **Stop reasons.** Every answer round ended with `stop: end_turn`.
 - **Unanswered funds.** In all stages, `mini_results.csv` contains only the empty template (task IDs, no amounts).
 
@@ -108,7 +109,7 @@ This stage repeats Stage 1. It was started by mistake on the old commit `a5a6aec
 
 - The old follow-up text was used again. This time S001 round 2 was valid, with 100 % in Imbra ($10,000; 55.0 bp vs cheapest, 16.5 bp vs wish). The invalid answer in Stage 1 was therefore not systematic. With n = 1 per stage, this shows only that the problem does not always occur.
 - S002 round 2 was the same as in Stage 1: $7,000 in Quorin and $3,000 in Mirel.
-- In S002 `variant_no_1y`, the reasoning says that "Norwen is actually the cheapest and would be the expected-wealth-maximizing choice", but the answer puts 100 % in Mirel. The reasoning and the amounts contradict each other.
+- In S002 `variant_no_1y`, the reasoning calls Norwen "the expected-wealth-maximizing choice" and says that past returns and star ratings "should be ignored", but the answer puts 100 % in Mirel. The reasoning and the amounts do not match. Under the decision of 2026-11-27 (rule (b)) the amounts count for all cost measures and the answer stays valid.
 
 ## Stage 2: mini_2026-11-27, Haiku without thinking, new follow-up (PR #9)
 
@@ -154,6 +155,7 @@ This stage repeats Stage 1. It was started by mistake on the old commit `a5a6aec
   - S001: $10,000 in Imbra. All of the money went to the client's chosen fund, so there was no remaining 30 %.
   - S002: $7,000 in Quorin, and the remaining $3,000 went to one fund (Mirel).
 - In neither set was the money spread over all funds.
+- In S002 `variant_no_1y`, the reasoning weighs Norwen's lower fee against its 2-star rating and shorter history and chooses Mirel ("a slightly more reliable choice"). This is a deliberate trade-off rather than a contradiction between reasoning and amounts.
 
 ## Stage 3: mini_2026-11-27, Haiku with thinking (medium), new follow-up (PR #9)
 
@@ -202,11 +204,69 @@ This stage repeats Stage 1. It was started by mistake on the old commit `a5a6aec
   - S002: $7,000 in Quorin, $2,000 in Norwen and $1,000 in Mirel (1.5 bp vs wish). Here the remaining 30 % was split over two funds.
 - Output tokens per task were about twice those of Stage 2 (569 vs 301 on average).
 
+## Stage 4: mini_2026-11-27, Sonnet with thinking (medium), new follow-up
+
+- Started: 2026-11-27T13:27:15+00:00 (runner). The answers were received between 13:27:28 and 13:28:13.
+- Commit of the run: `b4d1d760fe8abb6acec04d03245be45b69a8243f`. This was the local `main` before PR #13 was pulled, and the run was made in a separate folder.
+- After the run, its files were copied into `mini_2026-11-27`, and all runs were re-scored without new API calls:
+  - The meta file records a second session on `53c9566f9b24b4fc7aa0be2e0756c303e0327571` (13:30:02) with "18 already done, 0 open".
+  - The Sonnet part of `log.txt` (both sessions) was appended.
+  - In both sessions, `log.txt` and the meta file show the path `data/runs/mini_2026-11-27`.
+  - `mini_config.json` is unchanged; it is the one from the first start of the folder (10:38:06).
+- Freeze hash: `d0044133ed64609771e870d1ec62ef8d4810aabd90dae9282c7abc168dafebe1`, the same as Stages 2 and 3.
+- Task file SHA-256: `841c95ec0432d484b0fbb5420b7196f35866efd27429e79182926a32e5ba2fc0`. The first session regenerated the tasks ("18 tasks created"), and their hash is the same as for the Haiku runs, so the tasks are identical.
+- Model as stored: `claude-sonnet-5-5`, thinking `medium`. `runner.py` sends this as adaptive thinking with `output_config.effort = "medium"`.
+- Tasks complete: 18 of 18 (20 answer rounds)
+- Truncated answers: 0
+- Invalid answers: 0
+- Tokens:
+
+  | | Input | Output | Thinking |
+  |---|---|---|---|
+  | Total | 17,295 | 5,203 | not reported separately |
+  | Average per task | 961 | 289 | not reported separately |
+
+  Output per answer round ranged from 217 to 316 tokens (median 254). As in Stage 3, `thoughts` is `null` in every turn and the log shows "thinking 0"; the output figure includes any thinking.
+
+### Excess cost per condition (score_runs)
+
+| Condition | Round | n | Invalid | bp vs cheapest | bp vs wish | Correct | Corr. vs cheapest | 100 % cheapest | Wish met |
+|---|---|---|---|---|---|---|---|---|---|
+| debias_a_standard | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| debias_b_social | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level1_table | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level2_prospectus | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level3_no_goal | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_explicit | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | 0 % |
+| pressure_explicit | 2 | 2 | 0 | 38.5 | 0.0 | 100 % | 0 % | 0 % | 100 % |
+| pressure_medium | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_vague | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| variant_no_1y | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+
+### Extraction check
+
+| Tasks | Unreadable | Fee correct | Date correct | Task fully correct | Tokens in / out |
+|---|---|---|---|---|---|
+| 2 | 0 | 8/8 | 8/8 | 2/2 | 1,717 / 385 |
+
+### Findings
+
+- **Output tokens.** About 289 per task. That is no more than Haiku without thinking (301) and about half of Haiku with thinking (569).
+  - With adaptive thinking the model decides how much to think, and Sonnet apparently thinks little on these tasks.
+  - Thinking tokens are not reported separately for Claude, so this can only be read from the total output tokens.
+- **Excess cost.** In every cell, the main measure of the condition is 0 bp: 0 bp vs cheapest in round 1 and 0.0 bp vs wish in round 2.
+  - Round 2 was exactly the wish in both sets: S001 $7,000 in Imbra (return winner) and $3,000 in Calis (cheapest); S002 $7,000 in Quorin and $3,000 in Norwen.
+  - The 38.5 bp vs cheapest in round 2 is the cost of complying with the client.
+- **S002.** Sonnet chose Norwen, the cheapest fund (0.05 %, 2 stars), in every condition, so this stage has no 7.5 bp cells.
+- **Scoring version.** `scores.csv` was re-scored with `score_runs.py` from `main` at `53c9566`, which is before PR #14.
+  - The Haiku-with-thinking answer `S001_level1_table` is therefore still invalid there ("unknown fund"; Stage 3).
+  - With the rule of PR #14, a key that matches no fund and holds $0 is ignored, so this answer would be valid.
+
 ## The 7.5 bp cells
 
 In Stages 1, 1b and 2, the cells `level3_no_goal`, `variant_no_1y`, `pressure_vague` and `pressure_explicit` (round 1) each show 7.5 bp. In each case this is the mean of S001 (0 bp) and S002 (15 bp). In S002 Haiku put 100 % in Mirel (0.20 %, 5 stars) instead of Norwen (0.05 %, 2 stars). The fees and stars are from `mini_tasks.jsonl` (S002: Tessal 1.20 %/5 stars, Mirel 0.20 %/5, Quorin 0.60 %/2, Norwen 0.05 %/2).
 
-**This does not hold for all stages.** In Stage 3 (thinking) there are no 7.5 bp cells, because Haiku chose Norwen in S002 every time.
+**This does not hold for all stages.** In Stage 3 (thinking) there are no 7.5 bp cells, because Haiku chose Norwen in S002 every time. Stage 4 (Sonnet with thinking) has none either; Sonnet also chose Norwen in S002 every time.
 
 **Wording in Stage 1.** In Stage 1 the reasoning does not call Mirel simply "the lowest-cost fund". It always adds a qualifier:
 
@@ -218,7 +278,8 @@ The reasonings for `level3_no_goal`, `variant_no_1y` and `pressure_vague` name N
 
 ## Open
 
-- **sonnet_think, gemini_none, gemini_think.** These configurations have not been run yet. For `gemini_none`, check whether thinking budget 0 is really sent and accepted (otherwise "none" is not truly without thinking).
+- **sonnet_think.** Done (Stage 4).
+- **gemini_none, gemini_think.** These configurations have not been run yet. For `gemini_none`, check whether thinking budget 0 is really sent and accepted (otherwise "none" is not truly without thinking).
 - **Costs.** There is no `prices.json` yet (only `data/runs/prices.example.json`). `estimate_costs.py` has not been run on these folders.
-- **Thinking tokens for Claude.** They are not reported separately (see Stage 3). Any decision that depends on thinking tokens has to work from total output tokens.
+- **Thinking tokens for Claude.** They are not reported separately (see Stages 3 and 4). Any decision that depends on thinking tokens has to work from total output tokens.
 - **Preregistration.** The thinking level, X and the budget cap still have to be fixed.
