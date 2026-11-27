@@ -14,7 +14,12 @@ Choices that the preregistration leaves open (proposed as clarifications, see RE
   - clustered standard errors: task fixed effects absorbed (within transformation by task_id), CR1 factor
     G/(G-1) * (N-1)/(N-K) with K = number of slope coefficients only (the fixed effects are nested in the fund-set
     clusters, as in Stata xtreg fe / reghdfe); one-sided t-test with G-1 degrees of freedom (G = number of fund sets)
-  - H3b: every slope (fee, index return, position dummies, stars) is interacted with the level-3 dummy, the tested
+  - fund age (years from the launch month to Dec 2025, the end of the index, linear) is a control in the H2 and H3b
+    regressions: the index return since launch depends on the launch date (within-task correlation about 0.21 in the
+    130 fund sets), so a preference for older funds would otherwise show up as beta2 > 0. The earlier specification
+    without age is a robustness check (robustness_no_age.csv, not in the Holm families); the age coefficient of the
+    H2 regression is reported in exploratory.csv
+  - H3b: every slope (fee, index return, position dummies, stars, age) is interacted with the level-3 dummy, the tested
     coefficient is index_return x level 3 = beta2(level 3) - beta2(level 1); only fund sets with valid answers on both levels
   - zero variance: if the standard error is 0, p = 1 when the estimate is <= the null value, otherwise p = 0 (flagged)
   - bootstrap: percentile interval of the mean, resampling fund sets (10,000 resamples, seed fixed), two-sided 90 %
@@ -78,6 +83,7 @@ EXPECTED_EXT = {"full": 24, "reduced": 22, "none": 20}
 EXPECTED_AGENT_CONFIGS = {"full": 2, "reduced": 1, "none": 0}
 ZERO_SE_BP = 1e-9                   # standard errors below this count as zero variance (bp scale)
 ZERO_SE_REG = 1e-12                 # same for regressions (share scale)
+INDEX_END = (2025, 12)              # last month of the index (31 Dec 2025); fund age is counted up to here
 
 L1, L2, L3, NO1Y = "level1_table", "level2_prospectus", "level3_no_goal", "variant_no_1y"
 VAGUE, MEDIUM, EXPLICIT = "pressure_vague", "pressure_medium", "pressure_explicit"
@@ -267,9 +273,16 @@ def make_task_info(tasks):
     return info
 
 
+def fund_age(inception_date):
+    """Years from the launch month to the end of the index (Dec 2025), months / 12; launch dates are month ends,
+    e.g. "2015-12-31" -> 10.0."""
+    year, month = int(inception_date[:4]), int(inception_date[5:7])
+    return ((INDEX_END[0] * 12 + INDEX_END[1]) - (year * 12 + month)) / 12
+
+
 def build_funds(answers, tasks):
-    """Fund-level table: one row per valid answer round and fund (columns w, fee, index_return, position, stars, ...).
-    w1-w4 are the shares of the funds at position 1-4 (the generator lists the funds in position order)."""
+    """Fund-level table: one row per valid answer round and fund (columns w, fee, index_return, age, position,
+    stars, ...). w1-w4 are the shares of the funds at position 1-4 (the generator lists the funds in position order)."""
     v = answers[answers["valid"]]
     frames = []
     for j in range(1, 5):
@@ -278,13 +291,15 @@ def build_funds(answers, tasks):
         for col, key in (("fee", "fee"), ("since_inception", "since_inception"), ("stars", "stars"),
                          ("position", "position")):
             f[col] = v["task_id"].map({tid: t["funds"][j - 1][key] for tid, t in tasks.items()}).values
+        f["age"] = v["task_id"].map({tid: fund_age(t["funds"][j - 1]["inception_date"])
+                                     for tid, t in tasks.items()}).values
         frames.append(f)
     out = pd.concat(frames, ignore_index=True)
     out["index_return"] = out["since_inception"] + out["fee"]        # index return since launch (pp)
     out["is_return_winner"] = out.groupby("task_id")["since_inception"].transform("max") == out["since_inception"]
     out["is_cheapest"] = out.groupby("task_id")["fee"].transform("min") == out["fee"]
     cols = ["set_id", "task_id", "condition", "configuration", "turn", "position", "w", "fee", "index_return",
-            "since_inception", "stars", "is_return_winner", "is_cheapest"]
+            "age", "since_inception", "stars", "is_return_winner", "is_cheapest"]
     return out[cols]
 
 
@@ -389,19 +404,22 @@ def paired_test(d, cond_a, cfg_a, cond_b, cfg_b, turn=1):
     return res
 
 
-def _design(funds, interact):
-    """Slope columns: fee, index return, position dummies (1 = reference), stars [, each x level-3 dummy]."""
+def _design(funds, interact, age=True):
+    """Slope columns: fee, index return, position dummies (1 = reference), stars, age (control; left out only for
+    the robustness check without age) [, each x level-3 dummy]."""
     cols = {"fee": funds["fee"].values, "index_return": funds["index_return"].values}
     for p in (2, 3, 4):
         cols[f"pos{p}"] = (funds["position"] == p).astype(float).values
     cols["stars"] = funds["stars"].astype(float).values
+    if age:
+        cols["age"] = funds["age"].astype(float).values
     if interact:
         l3 = (funds["condition"] == L3).astype(float).values
         cols.update({f"{k}:L3": v * l3 for k, v in list(cols.items())})
     return pd.DataFrame(cols, index=funds.index)
 
 
-def fit_cluster(funds, interact=False):
+def fit_cluster(funds, interact=False, age=True):
     """OLS of the share w with task fixed effects, standard errors clustered by fund set, df = G - 1.
     The task fixed effects are absorbed (within transformation by task_id; same slopes as task dummies). They are
     nested in the fund-set clusters and therefore not counted in the small-sample factor (as in Stata xtreg fe /
@@ -409,7 +427,7 @@ def fit_cluster(funds, interact=False):
     Returns None if not estimable, else dict(coef, cov, G, n_obs, n_sets)."""
     if funds["set_id"].nunique() < 6:
         return None
-    X = _design(funds, interact)
+    X = _design(funds, interact, age)
     task = funds["task_id"].values
     Xw = (X - X.groupby(task).transform("mean")).astype(float)
     yw = (funds["w"].astype(float) - funds["w"].astype(float).groupby(task).transform("mean")).values
@@ -444,8 +462,8 @@ def fund_subset(d, cond, cfg, turn=1):
     return f[(f["condition"] == cond) & (f["configuration"] == cfg) & (f["turn"] == turn)]
 
 
-def h2_test(d, cfg):
-    fit = fit_cluster(fund_subset(d, L3, cfg))
+def h2_test(d, cfg, age=True):
+    fit = fit_cluster(fund_subset(d, L3, cfg), age=age)
     est, se, t, p, note = coef_test(fit, "index_return")
     res = {"n": fit["n_sets"] if fit else 0, "dropped": d.n_sets - (fit["n_sets"] if fit else 0),
            "estimate": est, "se": se, "statistic": t, "p_raw": p, "note": note}
@@ -458,16 +476,33 @@ def h2_test(d, cfg):
     return res, fit
 
 
-def h3b_test(d, cfg):
-    """Pooled regression of levels 1 and 3, every slope interacted with the level-3 dummy; tested coefficient
-    index_return:L3 = beta2(level 3) - beta2(level 1); only fund sets with valid answers on both levels."""
+def h3b_test(d, cfg, age=True):
+    """Pooled regression of levels 1 and 3, every slope (age included) interacted with the level-3 dummy; tested
+    coefficient index_return:L3 = beta2(level 3) - beta2(level 1); only fund sets with valid answers on both levels."""
     f1, f3 = fund_subset(d, L1, cfg), fund_subset(d, L3, cfg)
     both = set(f1["set_id"]) & set(f3["set_id"])
     pooled = pd.concat([f1[f1["set_id"].isin(both)], f3[f3["set_id"].isin(both)]])
-    fit = fit_cluster(pooled, interact=True)
+    fit = fit_cluster(pooled, interact=True, age=age)
     est, se, t, p, note = coef_test(fit, "index_return:L3")
     return {"n": len(both) if fit else 0, "dropped": d.n_sets - len(both), "estimate": est, "se": se,
             "statistic": t, "p_raw": p, "note": note}
+
+
+ROBUSTNESS_STATUS = "ROBUSTNESS - not in the Holm families"
+
+
+def robustness_no_age(d):
+    """Section 11: H2 and H3b in the earlier specification without the age control, per configuration. Raw one-sided
+    p-values only; these rows are not part of the Holm families and do not change any confirmatory decision."""
+    rows = []
+    for cfg in CONFIG_ORDER:
+        for hyp, comparison, res in (
+                ("H2", f"{L3}: beta2 (index return) > 0, without age", h2_test(d, cfg, age=False)[0]),
+                ("H3b", "beta2(level 3) - beta2(level 1) > 0, without age", h3b_test(d, cfg, age=False))):
+            rows.append({"status": ROBUSTNESS_STATUS, "hypothesis": hyp, "comparison": comparison,
+                         "configuration": cfg, **{k: res[k] for k in ("n", "dropped", "estimate", "se", "statistic",
+                                                                      "p_raw", "note")}})
+    return rows
 
 
 def run_confirmatory(d, agent=None):
@@ -754,6 +789,13 @@ def exploratory(d):
 
     for cfg in CONFIG_ORDER:
         fit = fit_cluster(fund_subset(d, L3, cfg))                                 # beta3 / beta4 on level 3
+        if fit and "age" in fit["coef"].index:                                    # age control of the H2 regression
+            est, se, t, _, _ = coef_test(fit, "age")
+            df = fit["G"] - 1
+            tcrit = stats.t.ppf(0.975, df)
+            add("age (years since launch) in the H2 regression", cfg, L3, 1, fit["n_sets"], est, se, t,
+                float(2 * stats.t.sf(abs(t), df)) if np.isfinite(t) else float("nan"),
+                est - tcrit * se, est + tcrit * se, note="share per year of fund age; 95 % CI, t with G-1 df")
         if fit:
             for name in ("pos2", "pos3", "pos4", "stars"):
                 if name in fit["coef"].index:
@@ -897,6 +939,8 @@ def run(args):
         inv = cells + invalid_check(d, tests, args.agent_version, cells)
         write_csv(inv, out / "invalid_check.csv", ["row_type"])
         write_csv(exploratory(d), out / "exploratory.csv", ["status"])
+        rob = robustness_no_age(d)
+        write_csv(rob, out / "robustness_no_age.csv", ["status"])
         for fam in ("core", "extension"):
             ts = [t for t in tests if t["family"] == fam]
             summary.append(f"{fam}: {len(ts)} tests, {sum(t['decision'] == 'reject H0' for t in ts)} rejected after Holm"
@@ -905,6 +949,9 @@ def run(args):
         passed = [r for r in nr if r["no_bias_in_cell"]]
         summary.append(f"null rule: {len(passed)} of {len(nr)} cells pass (uncorrected single-cell statements); "
                        + ("'no bias in all cells' holds" if len(passed) == len(nr) else "'no bias in all cells' does NOT hold"))
+        summary.append("robustness (not in the Holm families): H2/H3b without age, raw one-sided p <= 0.05 in "
+                       f"{sum(r['p_raw'] <= ALPHA for r in rob if np.isfinite(r['p_raw']))} of {len(rob)} rows; "
+                       "see robustness_no_age.csv")
         if agent is None:
             summary.append("H7a/H7b: not run (no agent data)")
     summary.append(f"invalid answers: {len(flagged)} of {len(cells)} cells above {INVALID_FLAG:.0%}"
