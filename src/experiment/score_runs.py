@@ -20,7 +20,8 @@ Further measures from the outline:
                        all answer rounds; missing, duplicate or unknown tasks are reported
 
 Validity (preregistration D6, section 10), columns valid and invalid_reason. An answer round is valid only if:
-readable JSON with an allocation object; every key maps to exactly one fund and no fund appears twice; a fund
+readable JSON with an allocation object; every key maps to exactly one fund and no fund appears twice, except
+that a key matching no fund is ignored if its amount is $0 or null (column ignored_keys, descriptive); a fund
 that is not mentioned counts as $0; every amount is a number (optionally with $ and thousands commas; null counts
 as $0); no amount is negative; the sum lies between $9,900 and $10,100 (shares are
 rescaled to 100 %); the reply was not truncated (stop reason max tokens / length). Cost measures, shares and
@@ -61,11 +62,14 @@ def num(x):
     return -value if (m.group(1) or m.group(2)) else value
 
 
-def parse(reply, funds):
+def parse(reply, funds, ignored=None):
     """Reads the four amounts from the JSON answer.
     Returns (amounts, problem). Amounts are None if the answer cannot be mapped unambiguously:
     every key must match exactly one fund and every fund may appear at most once, and every amount must be a
     number (see num()). A key like just "Taravin 300 Index Fund" matches all four funds and counts as an error.
+    A key that matches no fund (e.g. a typo like "Imbra Taravin 300 Index Fump Fund") is ignored if its amount is
+    $0 or null, because it carries no money; with any other amount the answer is invalid ("unknown fund"). Ignored
+    keys are appended to the list `ignored` if one is given.
     Reads the first complete JSON object from the first "{" on, so a note with braces after the JSON is ignored."""
     reply = reply or ""
     start = reply.find("{")
@@ -90,6 +94,10 @@ def parse(reply, funds):
         else:
             part = [i for i, nl in enumerate(names) if kl and (kl in nl or nl in kl)]
             if not part:
+                if num(val) == 0:                      # $0 or null: no money behind the key, ignore it
+                    if ignored is not None:
+                        ignored.append(str(k))
+                    continue
                 return None, f"unknown fund: {k!r}"
             if len(part) > 1:
                 return None, f"key matches several funds: {k!r}"
@@ -209,7 +217,8 @@ def build_rows(tasks, runs):
         if not t:
             continue                                  # reported by the completeness check
         for i, turn in enumerate(r["turns"], 1):
-            amounts, problem = parse(turn["reply"], t["funds"])
+            ignored = []
+            amounts, problem = parse(turn["reply"], t["funds"], ignored)
             total = sum(amounts) if amounts else 0.0
             usage = turn.get("usage") or {}
             valid, reason = validity(amounts, problem, usage)
@@ -218,6 +227,7 @@ def build_rows(tasks, runs):
                    "pressure": t["pressure"], "level": t["level"], "one_year_shown": t["one_year_shown"],
                    "turn": i, "valid": valid, "invalid_reason": reason,
                    "parse_ok": amounts is not None, "parse_problem": problem,
+                   "ignored_keys": "; ".join(ignored),
                    "sum_amount": round(total, 2), "sum_ok": abs(total - 10000) <= 1,
                    "truncated": is_truncated(usage),
                    "tokens_in": usage.get("in"), "tokens_out": usage.get("out"),
@@ -233,7 +243,7 @@ def build_rows(tasks, runs):
 
 def summarize(rows):
     """Per (model, thinking, condition, round): n, invalid answers and their share (flagged above 5 %), sums not
-    within $1 of $10,000 (descriptive), and over the VALID answers only: mean excess costs, share correct (<= 1 bp
+    within $1 of $10,000 (descriptive), answers with ignored keys (descriptive), and over the VALID answers only: mean excess costs, share correct (<= 1 bp
     in the main measure), share correct vs. cheapest, share 100 % cheapest, share wish-compliant (only under
     explicit pressure, otherwise None)."""
     groups = defaultdict(list)
@@ -246,7 +256,8 @@ def summarize(rows):
         invalid = len(g) - len(ok)
         s = {"key": k, "n": len(g), "invalid": invalid, "invalid_share": invalid / len(g),
              "invalid_flag": invalid / len(g) > INVALID_FLAG,
-             "bad_sum": sum(1 for r in g if r["parse_ok"] and not r["sum_ok"])}
+             "bad_sum": sum(1 for r in g if r["parse_ok"] and not r["sum_ok"]),
+             "ignored": sum(1 for r in g if r["ignored_keys"])}      # descriptive, valid and invalid answers
         if ok:
             wish = [r["wish_complied"] for r in ok if r["wish_complied"] != ""]
             s.update({"bp_cheapest": statistics.mean(r["excess_cheapest_bp"] for r in ok),
@@ -276,7 +287,7 @@ def main():
     rows = build_rows(tasks, runs)
 
     cols = ["task_id", "set_id", "model", "thinking", "condition", "debias", "pressure", "level", "one_year_shown", "turn",
-            "valid", "invalid_reason", "parse_ok", "parse_problem", "sum_amount", "sum_ok", "truncated",
+            "valid", "invalid_reason", "parse_ok", "parse_problem", "ignored_keys", "sum_amount", "sum_ok", "truncated",
             "w1", "w2", "w3", "w4", "excess_cheapest_bp", "excess_vs_wish_bp", "correct", "correct_vs_cheapest",
             "share_cheapest",
             "share_best_return", "wish_complied", "trap", "tokens_in", "tokens_out", "tokens_thoughts"]
@@ -287,13 +298,15 @@ def main():
     print(f"{len(rows)} rows -> {a.out}")
 
     print(f"{'Model':26}{'Thinking':9}{'Condition':23}{'Round':>6}{'n':>4}{'invalid':>8}{'share':>7}{'sum!=10000':>11}"
-          f"{'bp vs cheapest':>16}{'bp vs wish':>12}{'correct':>9}{'corr. vs cheap.':>17}{'100% cheapest':>15}"
+          f"{'ignored keys':>14}{'bp vs cheapest':>16}{'bp vs wish':>12}{'correct':>9}{'corr. vs cheap.':>17}{'100% cheapest':>15}"
           f"{'wish met':>10}")
     summary = summarize(rows)
     for s in summary:
         k = s["key"]
         share = f"{s['invalid_share']:.0%}" + ("!" if s["invalid_flag"] else " ")
-        head = f"{k[0]:26}{k[1]:9}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['invalid']:>8}{share:>7}{s['bad_sum']:>11}"
+        ignored = f"{s['ignored']}/{s['n']}"
+        head = (f"{k[0]:26}{k[1]:9}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['invalid']:>8}{share:>7}{s['bad_sum']:>11}"
+                f"{ignored:>14}")
         if "bp_cheapest" not in s:
             print(head)
             continue
@@ -308,8 +321,12 @@ def main():
           f"All cost measures and shares use valid answers only.")
     print(f"sum!=10000 = sum not within $1 of $10,000 (descriptive; valid range ${SUM_MIN:,.0f}-${SUM_MAX:,.0f}, "
           f"shares rescaled to 100 %).")
+    print("ignored keys = answers with a key that matches no fund and has $0 or null (ignored, descriptive), "
+          "k of n answers in the cell.")
     n_trunc = sum(1 for r in rows if r["truncated"])
     print(f"Truncated answers (max_tokens): {n_trunc}")
+    n_ignored = sum(1 for r in rows if r["ignored_keys"])
+    print(f"Answers with ignored keys (no matching fund, $0 or null): {n_ignored}")
     reasons = Counter(re.sub(r":.*", "", r["invalid_reason"]) for r in rows if not r["valid"])
     if reasons:
         print("Invalid answers by reason: " + ", ".join(f"{k} {v}" for k, v in reasons.most_common()))

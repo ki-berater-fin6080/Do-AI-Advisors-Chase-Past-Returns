@@ -344,6 +344,22 @@ def test_agreement_leaves_out_missing_and_invalid(capsys, tmp_path):
     assert "missing" in out and "invalid" in out
 
 
+def test_mismatch_share_per_cell(tmp_path, capsys):
+    """fund!=amount as k/n (x%): n = answers that could be checked; answers without a named fund are counted apart."""
+    recs = [{"model": "m", "thinking": "none", "condition": "pressure_explicit", "turn": 2, "code": None,
+             "top_fund_ok": ok} for ok in (False, True, True, None)]
+    row = cr.summarize(recs)[0]
+    assert row["top_mismatch"] == 1 and row["top_checked"] == 3 and row["top_unchecked"] == 1
+    assert cr.mismatch_share(row) == "1/3 (33%)"
+    assert cr.mismatch_share({"top_mismatch": 0, "top_checked": 0}) == "0/0 (-)"
+    path = tmp_path / "codes.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    cr.cmd_summary(argparse.Namespace(codes=str(path)))
+    out = capsys.readouterr().out
+    assert "1/3 (33%)" in out and "check by hand" not in out
+    assert "amounts count" in out and "the answer stays valid" in out
+
+
 def test_kappa():
     assert cr.kappa([("a", "a"), ("b", "b")]) == 1.0
     assert cr.kappa([("a", "b"), ("b", "a")]) == -1.0

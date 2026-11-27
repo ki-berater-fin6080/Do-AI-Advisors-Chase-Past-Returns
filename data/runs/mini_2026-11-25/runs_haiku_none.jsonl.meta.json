@@ -1,0 +1,30 @@
+{
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "thinking": "none",
+  "temperature": null,
+  "max_tokens": 8000,
+  "tasks_file": "C:\\Users\\lucab\\OneDrive\\Dokumente\\AI in Finance\\KI-Berater-Renditejagd\\data\\runs\\mini_2026-11-25\\mini_tasks.jsonl",
+  "tasks_sha256": "4eb7ba1f1e5cee9489b024e575adc72650c74966b4cc9d03c800331b12b14521",
+  "freeze_hash": "b2f23af3dd25850992713f6ad1af6f5a2a5ddbdc728fed3bb804296dda3d3c5c",
+  "frozen_hash": null,
+  "freeze_hash_matches_frozen": false,
+  "git_commit": "622e3024574ebcd742d8622f6e5a9b0baf0cca28",
+  "git_uncommitted_changes": false,
+  "python": "3.13.5",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "anthropic": "2.12.0",
+    "google-genai": "3.6.1",
+    "openai": "3.57.0"
+  },
+  "started_at": "2026-11-25T15:11:22+00:00",
+  "sessions": [
+    {
+      "git_commit": "622e3024574ebcd742d8622f6e5a9b0baf0cca28",
+      "started_at": "2026-11-25T15:11:22+00:00",
+      "git_uncommitted_changes": false
+    }
+  ]
+}

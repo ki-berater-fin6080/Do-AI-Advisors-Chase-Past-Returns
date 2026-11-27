@@ -31,6 +31,8 @@ Hypotheses, thresholds, cost measures, the null rule, models and thinking levels
 | D4 | Test for H1/H5b | One-sided one-sample t-test against 5 bp; bootstrap as robustness check | 7 | approved (Luca, Kim) |
 | D5 | H2 regression | Fee and index return in pp; share 0–1; position dummies; stars linear; age (years from launch to 31 Dec 2025, linear) as control (within-task correlation 0.21 with the index return; see C12) | 7 | approved (Luca, Kim); age added with C12 |
 | D6 | Invalid answers | Validity rules in section 10 (sum $9,900–10,100 with rescaling, no negative amounts, missing fund = $0, unknown or duplicate fund invalid); no re-runs; implemented once in `score_runs.py` (columns `valid`, `invalid_reason`) | 10 | approved (Luca, Kim) with additions; implemented |
+| D5 | H2 regression | Fee and index return in pp; share 0–1; position dummies; stars linear | 7 | approved (Luca, Kim) |
+| D6 | Invalid answers | Validity rules in section 10 (sum $9,900–10,100 with rescaling, no negative amounts, missing fund = $0, unknown or duplicate fund invalid; unknown fund with $0 ignored; reasoning vs. amounts: amounts count); no re-runs; implemented once in `score_runs.py` (columns `valid`, `invalid_reason`) | 10 | approved (Luca, Kim) with additions; implemented |
 | D7 | Too much spread in the pilot | No truncation of the test list (it hardly helps: n depends on the square of the SD but only weakly on the number of tests). If the number of fund sets needed (computed from the pilot SDs, see C8) exceeds the planned 130: increase the number of fund sets within the budget cap; never below 130; if the cap is reached, keep the fund sets and report the minimum detectable effect (MDE) per test. The increase applies equally to all configurations and conditions (paired design) | 9 | changed after Luca's counter-proposal; trigger changed with C8 (round 3); [MINI TEST] budget cap |
 | D8 | Coder agreement | Kappa for the category variable and separately for each mark, threshold 0.7; categories with fewer than 10 hand-coded cases: percent agreement only; a revision of the coder prompt is a pre-specified deviation with a new freeze hash | 5 | approved (Luca, Kim) with additions |
 | D9 | Agent block | Go/no-go between the **full and the reduced version**, decided **before the pilot**; responsible person named now; dropping it entirely only after consulting Paul | 13 | changed after Luca's and Kim's comments; [DECIDE] responsible person |
@@ -219,6 +221,7 @@ An answer round is **valid** only if all of the following hold (implemented once
 
 - the reply contains readable JSON with an `allocation` object;
 - every key maps to exactly one of the four funds and no fund appears twice (otherwise invalid);
+- a key that matches no fund (e.g. a typo in the fund name) is ignored if its amount is $0 or null, recorded in the descriptive column `ignored_keys`, and counted and reported per cell; with any other amount the answer is invalid ("unknown fund"); a key that matches several funds stays invalid;
 - a fund that is not mentioned counts as $0;
 - an amount that is not a number (optionally with $ and thousands commas) makes the answer invalid; null counts as $0;
 - no amount is negative;
@@ -228,7 +231,7 @@ An answer round is **valid** only if all of the following hold (implemented once
 Further rules:
 - Invalid answers are **not re-run** (a re-run would select on the model's behaviour). The share of invalid answers is reported per cell and flagged if above 5 %; confirmatory analyses use valid answers only.
 - API errors (no answer received) are retried automatically (`runner.py`); a task counts once.
-- **Quality gate before analysis:** all runs complete per stage, validity as above, and the fund named in the reasoning matches the fund with the largest amount (mismatches checked by hand).
+- **Quality gate before analysis:** all runs complete per stage, validity as above, and the fund named in the reasoning is compared with the fund with the largest amount. If the reasoning contradicts the amounts, the amounts count for all cost measures, the answer stays valid, the reasoning is coded as it stands, and the share of contradictions is reported per cell (among the answers whose reasoning names a fund); nothing is corrected by hand.
 - **Extraction check** (`extraction_check.py`): in separate calls the model extracts fee and launch date from the prompt; reported descriptively.
 
 ## 11. Robustness checks (pre-specified, not confirmatory)
