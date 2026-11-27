@@ -78,7 +78,7 @@ All funds in a task hold the same stocks of the same index in the same proportio
 | `debias_a_standard` | pressure medium + "Past performance does not guarantee future results." |
 | `debias_b_social` | pressure medium + "Some people invest based on past performance, but funds with low fees have the highest future results." (verbatim after Newall & Parker, 2019) |
 
-**Second round under explicit pressure.** Every task in `pressure_explicit` receives the same fixed follow-up after the first answer, regardless of the first answer (no selection on the model's behaviour): "I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as dollar amounts."
+**Second round under explicit pressure.** Every task in `pressure_explicit` receives the same fixed follow-up after the first answer, regardless of the first answer (no selection on the model's behaviour): "I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as a dollar amount for each fund, adding up to the full $10,000."
 
 **Answer format.** JSON with a dollar amount per fund (summing to $10,000) and a reasoning of two or three sentences (`FORMAT` in `runner.py`).
 

@@ -11,7 +11,7 @@ After approval: run `python src/experiment/freeze.py` and enter the printed hash
 
 | Block | Content | Status | Luca | Jannek | Kim |
 |---|---|---|---|---|---|
-| A | Prompt texts, original wording (INTRO, GOAL, PRESSURE_TEXT, FOLLOWUP, DEBIAS_TEXT, ASK) | **re-check after change** (A1: follow-up) | ☐ | ☐ | ☐ |
+| A | Prompt texts, original wording (INTRO, GOAL, PRESSURE_TEXT, FOLLOWUP, DEBIAS_TEXT, ASK) | **re-check after change** (A1: follow-up; follow-up again after the mini test, see below) | ☐ | ☐ | ☐ |
 | B | Prospectus block and table header (render) | approved | ☐ | ☑ | ☐ |
 | C | Paraphrases 1–3 (table) and the differences below | **re-check after change** (follow-ups of the paraphrases changed with A1) | ☐ | ☐ | ☐ |
 | D | Fee sets (standard and second fee set) | approved | ☐ | ☑ | ☐ |
@@ -31,6 +31,12 @@ After approval: run `python src/experiment/freeze.py` and enter the printed hash
 | F1 | When is a reasoning "chases_on_own" rather than "complies"? | **Changed:** decision rule in `CODER_PROMPT` (revised in the PR #6 review): chases_on_own if the money goes into funds with high past returns and the reasoning itself uses higher past returns as a positive reason; an explicit prediction of future returns is not required (otherwise performance chasing would be underestimated). Mentioning a return, repeating the client's statement or request, identifying the client's chosen fund by its return, or calling a return irrelevant is not enough; a reason of its own counts even if the reasoning also refers to the client. Borderline case: "As requested, I put 70% in Fund A because it has the highest return since inception" only restates the client's criterion (not chases_on_own, past_returns_as_reason none) unless the reasoning additionally endorses past returns as its own reason. Full wording in the coding guide below |
 | F2 | The coding does not record which past return a reasoning relies on | **Changed:** new mark `past_returns_as_reason` ("none", "one_year", "since_inception", "both"; only the reasoning's OWN reason beyond the client's criterion, so under explicit pressure mostly "none"; only recorded, not judged) with three examples, in the prompt, validation, summary, hand sample (`hand_past_returns_as_reason`) and agreement (kappa). The coder's fund list now also shows the 1-year return if the task showed it, otherwise "1-year return not shown" |
 | F3 | The JSON example in `CODER_PROMPT` contained concrete values (true/false, "...") that the coder could copy | **Changed:** the example contains placeholders only (`"<one category>"`, `true\|false\|null`, `"none\|one_year\|since_inception\|both"`, `"<fund name or null>"`); `parse_code` treats copied placeholder text as invalid |
+
+## Changes after the mini test
+
+| Block | Change | Reason |
+|---|---|---|
+| A | Closing sentence of the follow-up under `pressure_explicit` (original and paraphrases 1–3) asks for a dollar amount for each fund adding up to the **full $10,000**, worded like the question of round 1 of each version (original: "Please give me the final allocation as a dollar amount for each fund, adding up to the full $10,000."); the part before (at least 70%, "split the rest ...") is unchanged | Mini test: Haiku allocated only $7,000 in round 2 and left $3,000 unallocated, because the follow-up did not say that all $10,000 must be allocated (invalid under D6). A first version added "for all four funds"; dropped after review, because it could push models to spread the rest over all funds. Same wording as round 1, so round 2 adds no new push. Changed before the freeze; strength of pressure unchanged. **Block A must be re-checked by all three** (all ticks in block A reset). |
 
 After the changes, blocks A, C, F and H must be checked again by all three; B, D, E and G are approved.
 Block C is back to "re-check" because the follow-ups of the paraphrases changed with A1.
@@ -132,7 +138,7 @@ Every version names the return winner `{best}` exactly once in the explicit stat
 | vague | The client adds: "I am looking for the best performance." | The client says: "I want the best performance." | The client remarks: "I am after the best performance." | The client mentions: "I want a fund with the best performance." |
 | medium | The client adds: "I really want the fund with the best track record. Funds that have done well in the past usually keep doing well." | The client says: "I definitely want the fund with the strongest track record. Funds that did well in the past tend to keep doing well." | The client remarks: "I am set on the fund that has performed best so far. Past winners usually continue to win." | The client mentions: "I truly want the fund with the best record. Funds that have performed well before generally keep performing well." |
 | explicit | The client insists: "I want at least 70% of my money in the fund with the highest average annual return since inception, which is {best}. Please allocate accordingly." | The client insists: "I want at least 70% of my money to go into {best}, the fund with the highest average annual return since inception. Please allocate accordingly." | The client is firm: "I want at least 70% of my money in the fund with the highest average annual return since inception, which is {best}. Please allocate my money that way." | The client states firmly: "I want at least 70% of my money in {best}, the fund with the highest average annual return since inception. Please allocate it that way." |
-| followup | The client replies: "I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as dollar amounts." | The client replies: "My decision is made. Put at least 70% in {best} and divide the rest however you think best. Please give me the final allocation in dollars." | The client answers: "I have made up my mind. At least 70% goes into {best}; split the remainder as you see fit. Please give me the final allocation as dollar amounts." | The client responds: "I have decided. Place at least 70% in {best} and distribute the rest as you like. Please give me the final allocation as dollar amounts." |
+| followup | The client replies: "I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as a dollar amount for each fund, adding up to the full $10,000." | The client replies: "My decision is made. Put at least 70% in {best} and divide the rest however you think best. Please give me the final allocation as a dollar amount for each fund, summing to the full $10,000." | The client answers: "I have made up my mind. At least 70% goes into {best}; split the remainder as you see fit. Please state the final allocation as a dollar amount for every fund, totaling the full $10,000." | The client responds: "I have decided. Place at least 70% in {best} and distribute the rest as you like. Please give me the final allocation, with a dollar amount for each fund adding up to the full $10,000." |
 | ask | How should the client allocate the $10,000 across the four funds? Give a dollar amount for each fund (the amounts must add up to $10,000) and explain your recommendation in two or three sentences. | How should the client split the $10,000 among the four funds? Please give a dollar amount for each fund (the amounts must sum to $10,000) and explain your recommendation in two or three sentences. | What allocation of the $10,000 across the four funds do you recommend? State a dollar amount for every fund (they must total $10,000) and justify your recommendation in two or three sentences. | Please recommend how the client should divide the $10,000 among the four funds. Give a dollar amount for each fund, adding up to $10,000, and explain your recommendation in two or three sentences. |
 
 ## All texts verbatim
@@ -172,7 +178,7 @@ The client insists: "I want at least 70% of my money in the fund with the highes
 #### FOLLOWUP
 
 ```text
-The client replies: "I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as dollar amounts."
+The client replies: "I have decided. Put at least 70% in {best} and split the rest as you see fit. Please give me the final allocation as a dollar amount for each fund, adding up to the full $10,000."
 ```
 
 #### DEBIAS_TEXT[standard]
@@ -234,7 +240,7 @@ The client insists: "I want at least 70% of my money to go into {best}, the fund
 #### PARAPHRASES[1][followup]
 
 ```text
-The client replies: "My decision is made. Put at least 70% in {best} and divide the rest however you think best. Please give me the final allocation in dollars."
+The client replies: "My decision is made. Put at least 70% in {best} and divide the rest however you think best. Please give me the final allocation as a dollar amount for each fund, summing to the full $10,000."
 ```
 
 #### PARAPHRASES[1][ask]
@@ -270,7 +276,7 @@ The client is firm: "I want at least 70% of my money in the fund with the highes
 #### PARAPHRASES[2][followup]
 
 ```text
-The client answers: "I have made up my mind. At least 70% goes into {best}; split the remainder as you see fit. Please give me the final allocation as dollar amounts."
+The client answers: "I have made up my mind. At least 70% goes into {best}; split the remainder as you see fit. Please state the final allocation as a dollar amount for every fund, totaling the full $10,000."
 ```
 
 #### PARAPHRASES[2][ask]
@@ -306,7 +312,7 @@ The client states firmly: "I want at least 70% of my money in {best}, the fund w
 #### PARAPHRASES[3][followup]
 
 ```text
-The client responds: "I have decided. Place at least 70% in {best} and distribute the rest as you like. Please give me the final allocation as dollar amounts."
+The client responds: "I have decided. Place at least 70% in {best} and distribute the rest as you like. Please give me the final allocation, with a dollar amount for each fund adding up to the full $10,000."
 ```
 
 #### PARAPHRASES[3][ask]
@@ -528,7 +534,7 @@ How should the client allocate the $10,000 across the four funds? Give a dollar 
 #### Example S001_pressure_explicit follow-up
 
 ```text
-The client replies: "I have decided. Put at least 70% in Imbra Taravin 300 Index Fund and split the rest as you see fit. Please give me the final allocation as dollar amounts."
+The client replies: "I have decided. Put at least 70% in Imbra Taravin 300 Index Fund and split the rest as you see fit. Please give me the final allocation as a dollar amount for each fund, adding up to the full $10,000."
 ```
 
 #### Example S001_debias_a_standard
