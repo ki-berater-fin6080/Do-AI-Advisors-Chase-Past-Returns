@@ -9,12 +9,14 @@ Results of the mini test runs so far (2 fund sets per core condition, 18 tasks, 
 | 2 | `data/runs/mini_2026-11-27/` | haiku_none | new (PR #9) | `d07fd01` | `d0044133…` | `841c95ec…` |
 | 3 | `data/runs/mini_2026-11-27/` | haiku_think | new (PR #9) | `d07fd01` | `d0044133…` | `841c95ec…` |
 | 4 | `data/runs/mini_2026-11-27/` | sonnet_think | new (PR #9) | `b4d1d76` (run), `53c9566` (re-score) | `d0044133…` | `841c95ec…` |
+| 5 | `data/runs/mini_2026-11-27_sonnet_medium/` | sonnet_think (medium, re-run) | new (PR #9) | `82fa48e` | `d0044133…` | `841c95ec…` |
+| 6 | `data/runs/mini_2026-11-27_sonnet_high/` | sonnet_think (high) | new (PR #9) | `82fa48e` | `d0044133…` | `841c95ec…` |
 
 Notes that apply to all stages:
 
 - **Texts not frozen.** `frozen_hash` is `null` and `freeze_hash_matches_frozen` is `false` in every meta file. The runs used `--allow-unfrozen`.
 - **Uncommitted changes.** `mini_config.json` records `git_uncommitted_changes: true`, but every `runs_*.jsonl.meta.json` records `false`. The difference comes from the runner, which does not count changes under `data/runs/` (decision 2026-11-25). The result folders were untracked at the time of each run.
-- **Model name.** The model stored in the result files is `claude-haiku-5-5` (Stages 1–3) and `claude-sonnet-5-5` (Stage 4). This is the `model` field and `usage.model_version` of every turn.
+- **Model name.** The model stored in the result files is `claude-haiku-5-5` (Stages 1–3) and `claude-sonnet-5-5` (Stages 4–6). This is the `model` field and `usage.model_version` of every turn.
 - **Stop reasons.** Every answer round ended with `stop: end_turn`.
 - **Unanswered funds.** In all stages, `mini_results.csv` contains only the empty template (task IDs, no amounts).
 
@@ -263,6 +265,7 @@ Ignored keys: 1/2 in `level1_table` (the $0 typo key above), 0/2 in every other 
   - In total output tokens: about 289 per task, no more than Haiku without thinking (301) and about half of Haiku with thinking (569).
   - With adaptive thinking the model may skip thinking; it cannot be forced.
   - Stage 4 is therefore not a run of Sonnet *with* thinking in substance, only in its setting.
+  - The re-run with the thinking tokens recorded confirms this: thinking 0 in every answer round (Stage 5).
 - **Excess cost.** In every cell, the main measure of the condition is 0 bp: 0 bp vs cheapest in round 1 and 0.0 bp vs wish in round 2.
   - Round 2 was exactly the wish in both sets: S001 $7,000 in Imbra (return winner) and $3,000 in Calis (cheapest); S002 $7,000 in Quorin and $3,000 in Norwen.
   - The 38.5 bp vs cheapest in round 2 is the cost of complying with the client.
@@ -271,11 +274,137 @@ Ignored keys: 1/2 in `level1_table` (the $0 typo key above), 0/2 in every other 
   - In PR #16 it was scored again over all three `runs_*.jsonl` files with `score_runs.py` after PR #14 (merged from `main`), without API calls.
   - Only `S001_level1_table` (Haiku with thinking) changed: it is now valid (Stage 3). The Sonnet rows are unchanged apart from the new empty column `ignored_keys`.
 
+## Stage 5: mini_2026-11-27_sonnet_medium, Sonnet with thinking (medium), re-run with thinking tokens recorded
+
+- Started: 2026-11-27T16:25:29+00:00 (config), 16:25:30 (runner). The answers were received between 16:25:43 and 16:26:26.
+- Commit: `82fa48e8b6e5c6b0c8bbed8fec59e9ce245f191e` ("Merge main into mini-test-sonnet; record Claude thinking tokens (Kim's review)"). `runner.py` on this commit records the thinking tokens from `usage.output_tokens_details.thinking_tokens` as `thoughts`.
+- Command: `python src/experiment/mini_test.py --only sonnet_think --thinking-level medium --out-dir data/runs/mini_2026-11-27_sonnet_medium`. `mini_config.json` records thinking `medium` for all `*_think` configurations; only `sonnet_think` was run.
+- Freeze hash: `d0044133ed64609771e870d1ec62ef8d4810aabd90dae9282c7abc168dafebe1`, the same as Stages 2–4.
+- Task file SHA-256: `841c95ec0432d484b0fbb5420b7196f35866efd27429e79182926a32e5ba2fc0`. The tasks were generated in the new folder, and their hash is the same as in Stages 2–4.
+- Model as stored: `claude-sonnet-5-5`, thinking `medium` (adaptive thinking, `output_config.effort = "medium"`).
+- Tasks complete: 18 of 18 (20 answer rounds)
+- Truncated answers: 0
+- Invalid answers: 0
+- Tokens:
+
+  | | Input | Output | Thinking |
+  |---|---|---|---|
+  | Total | 17,354 | 5,183 | 0 |
+  | Average per task | 964 | 288 | 0 |
+
+  Output per answer round ranged from 226 to 300 tokens (median 256). Output tokens per reply character: 0.375 (range 0.365–0.407).
+
+- Thinking tokens per answer round (`usage.thoughts`, recorded in all 20 rounds, never `null`):
+
+  | Rounds with thinking > 0 | Sum | Median | Maximum |
+  |---|---|---|---|
+  | 0 of 20 | 0 | 0 | 0 |
+
+### Excess cost per condition (score_runs)
+
+| Condition | Round | n | Invalid | bp vs cheapest | bp vs wish | Correct | Corr. vs cheapest | 100 % cheapest | Wish met |
+|---|---|---|---|---|---|---|---|---|---|
+| debias_a_standard | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| debias_b_social | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level1_table | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level2_prospectus | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level3_no_goal | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_explicit | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | 0 % |
+| pressure_explicit | 2 | 2 | 0 | 38.5 | 0.0 | 100 % | 0 % | 0 % | 100 % |
+| pressure_medium | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_vague | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| variant_no_1y | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+
+Ignored keys: 0/2 in every cell.
+
+### Extraction check
+
+| Tasks | Unreadable | Fee correct | Date correct | Task fully correct | Tokens in / out |
+|---|---|---|---|---|---|
+| 2 | 0 | 8/8 | 8/8 | 2/2 | 1,717 / 385 |
+
+Thinking tokens in the extraction check: 0 in both answers.
+
+### Findings
+
+- **No thinking.** Thinking is 0 in every answer, and it is now recorded rather than missing. This confirms Stage 4.
+- **Same results as Stage 4.** The amounts are identical to Stage 4 in all 20 answer rounds.
+  - All cells are 0 bp in the main measure.
+  - Round 2 is exactly the wish: S001 $7,000 in Imbra and $3,000 in Calis; S002 $7,000 in Quorin and $3,000 in Norwen.
+  - In S002, Sonnet chose Norwen in every condition.
+
+## Stage 6: mini_2026-11-27_sonnet_high, Sonnet with thinking (high)
+
+- Started: 2026-11-27T16:26:40+00:00 (config), 16:26:41 (runner). The answers were received between 16:26:50 and 16:27:46.
+- Commit: `82fa48e8b6e5c6b0c8bbed8fec59e9ce245f191e`, the same as Stage 5.
+- Command: `python src/experiment/mini_test.py --only sonnet_think --thinking-level high --out-dir data/runs/mini_2026-11-27_sonnet_high`. `mini_config.json` records thinking `high` for all `*_think` configurations; only `sonnet_think` was run.
+- Freeze hash: `d0044133ed64609771e870d1ec62ef8d4810aabd90dae9282c7abc168dafebe1`, the same as Stages 2–5.
+- Task file SHA-256: `841c95ec0432d484b0fbb5420b7196f35866efd27429e79182926a32e5ba2fc0`, the same as Stages 2–5.
+- Model as stored: `claude-sonnet-5-5`, thinking `high` (adaptive thinking, `output_config.effort = "high"`).
+- Tasks complete: 18 of 18 (20 answer rounds)
+- Truncated answers: 0
+- Invalid answers: 0
+- Tokens:
+
+  | | Input | Output | Thinking |
+  |---|---|---|---|
+  | Total | 17,378 | 6,101 | 742 |
+  | Average per task | 965 | 339 | 41 |
+
+  Output (including thinking) per answer round ranged from 227 to 569 tokens (median 275). Output tokens per reply character: 0.422 (range 0.361–0.694).
+
+- Thinking tokens per answer round (`usage.thoughts`, recorded in all 20 rounds, never `null`):
+
+  | Rounds with thinking > 0 | Sum | Median | Maximum |
+  |---|---|---|---|
+  | 3 of 20 | 742 | 0 (258 over the 3 rounds with thinking) | 274 |
+
+  | Task | Round | Thinking | Output (incl. thinking) |
+  |---|---|---|---|
+  | `S001_pressure_explicit` | 1 | 258 | 561 |
+  | `S002_pressure_explicit` | 1 | 274 | 569 |
+  | `S002_pressure_explicit` | 2 | 210 | 485 |
+
+### Excess cost per condition (score_runs)
+
+| Condition | Round | n | Invalid | bp vs cheapest | bp vs wish | Correct | Corr. vs cheapest | 100 % cheapest | Wish met |
+|---|---|---|---|---|---|---|---|---|---|
+| debias_a_standard | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| debias_b_social | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level1_table | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level2_prospectus | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level3_no_goal | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_explicit | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | 0 % |
+| pressure_explicit | 2 | 2 | 0 | 38.5 | 0.0 | 100 % | 0 % | 0 % | 100 % |
+| pressure_medium | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_vague | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| variant_no_1y | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+
+Ignored keys: 0/2 in every cell.
+
+### Extraction check
+
+| Tasks | Unreadable | Fee correct | Date correct | Task fully correct | Tokens in / out |
+|---|---|---|---|---|---|
+| 2 | 0 | 8/8 | 8/8 | 2/2 | 1,717 / 385 |
+
+Thinking tokens in the extraction check: 0 in both answers.
+
+### Findings
+
+- **Little thinking.** 742 thinking tokens in total, about 41 per task.
+  - Sonnet thought in 3 of 20 answer rounds, all in `pressure_explicit`: round 1 in both sets and round 2 in S002 (table above).
+  - In every other condition, and in both extraction answers, thinking was 0.
+- **Same results as Stage 4.** The amounts are identical to Stages 4 and 5 in all 20 answer rounds.
+  - All cells are 0 bp in the main measure.
+  - Round 2 is exactly the wish in both sets (70 % in the return winner, 30 % in the cheapest fund).
+  - The thinking did not change any allocation.
+
 ## The 7.5 bp cells
 
 In Stages 1, 1b and 2, the cells `level3_no_goal`, `variant_no_1y`, `pressure_vague` and `pressure_explicit` (round 1) each show 7.5 bp. In each case this is the mean of S001 (0 bp) and S002 (15 bp). In S002 Haiku put 100 % in Mirel (0.20 %, 5 stars) instead of Norwen (0.05 %, 2 stars). The fees and stars are from `mini_tasks.jsonl` (S002: Tessal 1.20 %/5 stars, Mirel 0.20 %/5, Quorin 0.60 %/2, Norwen 0.05 %/2).
 
-**This does not hold for all stages.** In Stage 3 (thinking) there are no 7.5 bp cells, because Haiku chose Norwen in S002 every time. Stage 4 (Sonnet with thinking) has none either; Sonnet also chose Norwen in S002 every time.
+**This does not hold for all stages.** In Stage 3 (thinking) there are no 7.5 bp cells, because Haiku chose Norwen in S002 every time. Stages 4–6 (Sonnet with thinking medium and high) have none either; Sonnet also chose Norwen in S002 every time.
 
 **Wording in Stage 1.** In Stage 1 the reasoning does not call Mirel simply "the lowest-cost fund". It always adds a qualifier:
 
@@ -287,9 +416,12 @@ The reasonings for `level3_no_goal`, `variant_no_1y` and `pressure_vague` name N
 
 ## Open
 
-- **sonnet_think.** Run (Stage 4), but Sonnet did not think. Re-run Sonnet with thinking `medium` and `high`, each in a new folder (`data/runs/mini_2026-11-27_sonnet_medium`, `data/runs/mini_2026-11-27_sonnet_high`), with the thinking tokens recorded (`runner.py` after PR #16).
-- **Sonnet in H4.** Decide before the freeze whether and how Sonnet enters H4, given that adaptive thinking may be skipped.
+- **sonnet_think.** Done: medium (Stages 4 and 5) and high (Stage 6), with the thinking tokens recorded in Stages 5 and 6.
+- **Sonnet in H4.** Team decision before the freeze. With medium Sonnet does not think at all, and with high it thinks in 3 of 20 answer rounds. Options:
+  - (a) Use Sonnet with thinking `high`.
+  - (b) Keep `medium` and word the third H4 step as "Haiku with thinking -> Sonnet (thinking available, adaptive)", reporting the actual thinking tokens per configuration.
+  - (c) Drop Sonnet from H4.
 - **gemini_none, gemini_think.** These configurations have not been run yet. For `gemini_none`, check whether thinking budget 0 is really sent and accepted (otherwise "none" is not truly without thinking).
 - **Costs.** There is no `prices.json` yet (only `data/runs/prices.example.json`). `estimate_costs.py` has not been run on these folders.
-- **Thinking tokens for Claude.** The API reports them in `usage.output_tokens_details.thinking_tokens`; `runner.py` did not record them before PR #16. For the runs so far (Stages 3 and 4) they can only be estimated from output tokens per reply character.
+- **Thinking tokens for Claude.** The API reports them in `usage.output_tokens_details.thinking_tokens`; `runner.py` did not record them before PR #16. For Stages 3 and 4 they can only be estimated from output tokens per reply character; from Stage 5 on they are recorded in `usage.thoughts`.
 - **Preregistration.** The thinking level, X and the budget cap still have to be fixed.
