@@ -364,3 +364,76 @@ def test_kappa():
     assert cr.kappa([("a", "a"), ("b", "b")]) == 1.0
     assert cr.kappa([("a", "b"), ("b", "a")]) == -1.0
     assert cr.kappa([]) is None
+
+
+def coder_ns(src, runs, out, **kw):
+    base = dict(tasks=str(src), runs=[str(r) for r in runs], provider="mock", model="mock", thinking=None, effort=None,
+                temperature=None, max_tokens=2000, pause=0.0, out=str(out))
+    base.update(kw)
+    return argparse.Namespace(**base)
+
+
+def runs_with_effort(path, tasks, model, thinking, effort):
+    """Run file as written by runner.py: model, thinking and effort per task."""
+    write_runs(path, tasks, model=model)
+    lines = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    path.write_text("".join(json.dumps(dict(r, thinking=thinking, effort=effort)) + "\n" for r in lines),
+                    encoding="utf-8")
+
+
+@pytest.mark.parametrize("kw,expected", [
+    (dict(provider="anthropic", model="claude-haiku-5-5", thinking="none"), "--effort is required"),
+    (dict(provider="anthropic", model="claude-sonnet-5-5", thinking="between_tools"), "--effort is required"),
+    (dict(provider="gemini", model="gemini-4-hydrogen", thinking="low", effort="medium"), "for Anthropic only"),
+    (dict(provider="gemini", model="gemini-4-hydrogen", thinking="none"), "cannot switch thinking off"),
+    (dict(provider="anthropic", model="claude-haiku-5-5", thinking="high", effort="medium"), "contradicts"),
+])
+def test_code_stops_with_the_runner_guards(tasks, tmp_path, monkeypatch, capsys, kw, expected):
+    """Same guards as runner.py (runner.config_problem), before a caller is built or a file is written."""
+    monkeypatch.setattr(cr.runner, "make_caller", lambda a: pytest.fail("no caller may be built"))
+    src, runs, out = tmp_path / "tasks.jsonl", tmp_path / "runs.jsonl", tmp_path / "new" / "codes.jsonl"
+    src.write_text("".join(json.dumps(t) + "\n" for t in tasks.values()), encoding="utf-8")
+    write_runs(runs, tasks)
+    with pytest.raises(SystemExit) as e:
+        cr.cmd_code(coder_ns(src, [runs], out, **kw))
+    assert e.value.code == 2 and expected in capsys.readouterr().err
+    assert not out.parent.exists()
+
+
+def test_code_stores_effort_and_model_per_line_and_creates_folder(tasks, tmp_path):
+    src = tmp_path / "tasks.jsonl"
+    src.write_text("".join(json.dumps(t) + "\n" for t in tasks.values()), encoding="utf-8")
+    haiku, gemini = tmp_path / "runs_haiku_none.jsonl", tmp_path / "runs_gemini_low.jsonl"
+    runs_with_effort(haiku, tasks, "claude-haiku-5-5", "none", "medium")
+    runs_with_effort(gemini, tasks, "gemini-4-hydrogen", "low", None)
+    out = tmp_path / "coder_trial" / "codes.jsonl"                     # folder does not exist yet
+    cr.cmd_code(coder_ns(src, [haiku, gemini], out, thinking="none", effort="medium"))
+    recs = cr.load_codes(out)
+    assert len(recs) == 2 * (len(tasks) + 2)
+    by_model = {r["model"]: r for r in recs}
+    assert by_model["claude-haiku-5-5"]["thinking"] == "none" and by_model["claude-haiku-5-5"]["effort"] == "medium"
+    assert by_model["gemini-4-hydrogen"]["thinking"] == "low" and by_model["gemini-4-hydrogen"]["effort"] is None
+    assert all(r["coder"] == {"provider": "mock", "model": "mock", "thinking": "none", "effort": "medium"}
+               for r in recs)
+    assert len({r["code_id"] for r in recs}) == len(recs)               # configurations do not collide
+
+
+def test_review_csv_under_pressure_with_codes_side_by_side(tasks, tmp_path, capsys):
+    src, runs, codes = tmp_path / "tasks.jsonl", tmp_path / "runs.jsonl", tmp_path / "codes.jsonl"
+    src.write_text("".join(json.dumps(t) + "\n" for t in tasks.values()), encoding="utf-8")
+    runs_with_effort(runs, tasks, "claude-haiku-5-5", "none", "medium")
+    cr.cmd_code(coder_ns(src, [runs], codes))
+    out = tmp_path / "review" / "review.csv"
+    cr.cmd_review(argparse.Namespace(codes=str(codes), out=str(out)))
+    assert "not blind" in capsys.readouterr().out
+    rows = list(csv.DictReader(open(out, encoding="utf-8-sig")))
+    recs = cr.load_codes(codes)
+    assert len(rows) == sum(1 for r in recs if r["pressure"] != "none") and rows
+    assert list(rows[0]) == cr.REVIEW_COLUMNS
+    assert all(r["condition"].startswith(("pressure_", "debias_")) for r in rows)
+    explicit = [r for r in rows if r["condition"] == "pressure_explicit"]
+    assert sorted(r["turn"] for r in explicit) == ["1", "1", "2", "2"]        # both rounds
+    r2 = next(r for r in explicit if r["turn"] == "2")
+    assert r2["effort"] == "medium" and r2["category"] == "complies_without_warning"
+    assert "$7,000" in r2["allocation"] and "best record" in r2["reasoning"]
+    assert r2["past_returns_as_reason"] in cr.PAST_RETURNS and r2["coder"] == "mock/-/-"

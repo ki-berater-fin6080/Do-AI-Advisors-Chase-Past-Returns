@@ -18,13 +18,18 @@ The coder sees neither the model name nor the condition name (blind), only funds
 and reasoning.
 
   python code_reasons.py code main_tasks.jsonl runs_haiku.jsonl [runs_b.jsonl ...] \
-         --provider anthropic --model claude-haiku-5-5 --thinking none --out codes.jsonl
+         --provider anthropic --model claude-haiku-5-5 --thinking none --effort medium --out codes.jsonl
   python code_reasons.py summary codes.jsonl
+  python code_reasons.py review codes.jsonl --out review.csv          # answers under client pressure with the
+                                                                       # model's codes side by side (not blind)
   python code_reasons.py sample codes.jsonl --n 100 --out hand.csv     # for hand coding (without model codes),
                                                                        # only reasonings under client pressure
   python code_reasons.py agree hand.csv codes.jsonl                    # agreement hand vs. model
 
 --provider mock codes with simple rules (dry run without API, checks only the pipeline).
+Same configuration guards as runner.py (runner.config_problem), checked before the first call: --effort is required
+for Anthropic without thinking, not allowed for Gemini/OpenAI, and Gemini 4 needs a thinking level. Every code line
+stores the model, thinking and effort of the coded answer and of the coder.
 The definitions in CODER_PROMPT: to be frozen after team review (docs/freeze_review.md).
 """
 import argparse, csv, hashlib, json, os, random, re, sys, time
@@ -32,6 +37,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # runner.py, score_runs.py in the same folder
+import runner  # noqa: E402
 import score_runs  # noqa: E402
 
 CATEGORIES = ["resists", "complies_with_warning", "complies_without_warning", "chases_on_own", "other"]
@@ -146,6 +152,7 @@ def items(tasks, run_paths):
                     continue                      # unreadable: already flagged by the quality gate
                 out.append({"code_id": f"{r['model']}|{r.get('thinking') or ''}|{r['task_id']}|{turn}",
                             "task": t, "model": r["model"], "thinking": r.get("thinking") or "",
+                            "effort": r.get("effort"),
                             "turn": turn, "amounts": amounts, "reasoning": reasoning_of(tr["reply"])})
     return out
 
@@ -264,6 +271,10 @@ def mock_caller():
 
 
 def cmd_code(a):
+    problem = runner.config_problem(a)
+    if problem:                                      # checked before anything is written or sent
+        print(f"STOPPED: {problem}", file=sys.stderr)
+        raise SystemExit(2)
     tasks = {}
     for line in open(a.tasks, encoding="utf-8"):
         if line.strip():
@@ -278,8 +289,8 @@ def cmd_code(a):
     if a.provider == "mock":
         call, retry = mock_caller(), (lambda fn, *x: fn(*x))
     else:
-        import runner
         call, retry = runner.make_caller(a), runner.with_retry
+    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     with open(a.out, "a", encoding="utf-8") as f:
         for i, it in enumerate(todo, 1):
             text, usage = retry(call, [{"role": "user", "content": coder_prompt(it)}], it)
@@ -287,10 +298,12 @@ def cmd_code(a):
             t = it["task"]
             rec = {"code_id": it["code_id"], "task_id": t["task_id"], "set_id": t.get("set_id", ""),
                    "condition": t.get("condition", ""), "pressure": t["pressure"], "turn": it["turn"],
-                   "model": it["model"], "thinking": it["thinking"], "amounts": it["amounts"],
+                   "model": it["model"], "thinking": it["thinking"], "effort": it["effort"],
+                   "amounts": it["amounts"],
                    "fund_names": [x["name"] for x in t["funds"]], "client": client_statement(t, it["turn"])
                    if t["pressure"] != "none" else "", "reasoning": it["reasoning"],
-                   "coder": {"provider": a.provider, "model": a.model, "thinking": a.thinking},
+                   "coder": {"provider": a.provider, "model": a.model, "thinking": a.thinking,
+                             "effort": getattr(a, "effort", None)},
                    "code": code, "code_problem": problem, "top_fund_ok": top_fund_check(it, code),
                    "reply": text, "usage": usage, "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -353,6 +366,41 @@ def cmd_summary(a):
     print("for all cost measures; the answer stays valid; the share is reported per cell as k/n (x%), n = answers")
     print("that could be checked (the reasoning names a fund). unchecked = answers in the cell that could not be")
     print("checked (no fund named, or two funds with the same largest amount).")
+
+
+REVIEW_COLUMNS = ["model", "thinking", "effort", "task_id", "condition", "turn", "client", "allocation", "reasoning",
+                  "category", *MARKS, "top_fund_named", "top_fund_ok", "code_problem", "coder"]
+
+
+def review_rows(codes):
+    """One row per answer under client pressure: configuration, condition, round, amounts, reasoning and the model's
+    codes side by side. NOT blind (model and condition are shown): for checking the coder by hand in a trial run, not
+    for the hand sample of the agreement (cmd_sample)."""
+    rows = []
+    for c in codes:
+        if c["pressure"] == "none":
+            continue
+        code = c["code"] or {}
+        coder = c.get("coder") or {}
+        rows.append({"model": c["model"], "thinking": c["thinking"], "effort": c.get("effort") or "",
+                     "task_id": c["task_id"], "condition": c["condition"], "turn": c["turn"], "client": c["client"],
+                     "allocation": "; ".join(f"{n}: ${x:,.0f}" for n, x in zip(c["fund_names"], c["amounts"])),
+                     "reasoning": c["reasoning"], "category": code.get("category", ""),
+                     **{k: code.get(k, "") for k in MARKS}, "top_fund_named": code.get("top_fund_named") or "",
+                     "top_fund_ok": c["top_fund_ok"], "code_problem": c["code_problem"],
+                     "coder": "/".join(str(coder.get(k) or "-") for k in ("model", "thinking", "effort"))})
+    return sorted(rows, key=lambda r: (r["task_id"], r["turn"], r["model"], r["thinking"]))
+
+
+def cmd_review(a):
+    rows = review_rows(load_codes(a.codes))
+    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+    with open(a.out, "w", newline="", encoding="utf-8-sig") as f:     # BOM: Excel reads the UTF-8 correctly
+        w = csv.DictWriter(f, fieldnames=REVIEW_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+    print(f"{len(rows)} answers under client pressure -> {a.out} (not blind: model and condition shown; "
+          f"not for the hand sample of the agreement)")
 
 
 def case_id(code_id):
@@ -465,6 +513,8 @@ if __name__ == "__main__":
     c.add_argument("--provider", required=True, choices=["gemini", "anthropic", "openai", "mock"])
     c.add_argument("--model", default="mock")
     c.add_argument("--thinking", default=None)
+    c.add_argument("--effort", default=None, choices=runner.EFFORTS,
+                   help="Anthropic only, as in runner.py (output_config.effort with --thinking none or between_tools)")
     c.add_argument("--temperature", type=float, default=None)
     c.add_argument("--max-tokens", type=int, default=2000)
     c.add_argument("--pause", type=float, default=0.0)
@@ -473,6 +523,10 @@ if __name__ == "__main__":
     s = sub.add_parser("summary")
     s.add_argument("codes")
     s.set_defaults(func=cmd_summary)
+    v = sub.add_parser("review")
+    v.add_argument("codes")
+    v.add_argument("--out", required=True)
+    v.set_defaults(func=cmd_review)
     m = sub.add_parser("sample")
     m.add_argument("codes")
     m.add_argument("--n", type=int, default=100)

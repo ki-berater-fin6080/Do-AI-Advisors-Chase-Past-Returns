@@ -126,7 +126,7 @@ def test_real_provider_stops_with_uncommitted_changes(task_file, tmp_path, monke
     rc = runner.main([str(task_file), "--provider", "gemini", "--model", "g", "--out", str(tmp_path / "r.jsonl")])
     err = capsys.readouterr().err
     assert rc == 2 and "uncommitted changes" in err
-    assert "(commit them first): src/experiment/runner.py, README.md" in err          # the files are listed
+    assert "(commit, delete or move them first): src/experiment/runner.py, README.md" in err          # the files are listed
 
 
 def results_without_meta(task_file, tmp_path):
@@ -178,7 +178,7 @@ def test_allow_flags_and_mock_pass_the_checks(monkeypatch):
     assert len(runner.check_real_run(a, "a" * 64, None)) == 2
     a.allow_unfrozen = True
     assert runner.check_real_run(a, "a" * 64, None) == ["the repository has uncommitted changes outside data/runs/ "
-                                                        "(commit them first): README.md"]
+                                                        "(commit, delete or move them first): README.md"]
     a.allow_dirty = True
     assert runner.check_real_run(a, "a" * 64, None) == []
     assert runner.check_real_run(argparse.Namespace(provider="mock", allow_unfrozen=False, allow_dirty=False),
