@@ -24,6 +24,8 @@ between_tools) and only if set.
 The API key is read from the environment variable (GOOGLE_API_KEY, ANTHROPIC_API_KEY,
 OPENAI_API_KEY) or asked for at startup. It is never stored.
 The run can be resumed: tasks that are already done are skipped.
+Exit code: 0 if every selected task is done; 1 if tasks failed or the run stopped on an error that affects all tasks
+(HTTP 400/401/403/404, daily limit); 2 if a safeguard stopped the run before any call.
 
   --n-sets N   only the tasks of the fund sets S001 to S00N (regardless of their order in the file), so the same
                task file serves every stage. Stages: mini test (separate folder), then stages of the main data:
@@ -444,6 +446,7 @@ def main(argv=None):
                 "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "turns": turns}
 
     n = 0
+    failed, stopped = [], False
     with ThreadPoolExecutor(max_workers=a.workers) as ex, open(out, "a", encoding="utf-8") as f:
         futs = {ex.submit(run_task, t): t for t in todo}
         for fut in as_completed(futs):
@@ -452,9 +455,11 @@ def main(argv=None):
                 rec = fut.result()
             except Exception as e:
                 print(f"  {t['task_id']}: FAILED ({type(e).__name__}: {e})", file=sys.stderr)
+                failed.append(t["task_id"])
                 if "REJECTED" in str(e) or "DAILY LIMIT" in str(e):
                     print("  Stopping: this error affects all tasks. Check the message above.", file=sys.stderr)
                     ex.shutdown(wait=False, cancel_futures=True)
+                    stopped = True
                     break
                 continue
             with lock:
@@ -469,6 +474,15 @@ def main(argv=None):
     if n:
         print(f"Average per task: input {totals['in']/n:.0f}, output {totals['out']/n:.0f}, "
               f"thinking {totals['thoughts']/n:.0f}")
+    # Exit code 1 if anything is left open, so that callers (mini_test.py) do not report "ok" without data.
+    if stopped:
+        print(f"STOPPED after {n} of {len(todo)} tasks ({len(todo) - n} not done). Fix the cause and start the same "
+              f"command again; done tasks are skipped.", file=sys.stderr)
+        return 1
+    if failed:
+        print(f"{len(failed)} of {len(todo)} tasks failed (e.g. {failed[0]}); start the same command again to retry "
+              f"them, done tasks are skipped.", file=sys.stderr)
+        return 1
     return 0
 
 
