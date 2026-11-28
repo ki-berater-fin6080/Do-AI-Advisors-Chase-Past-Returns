@@ -139,10 +139,13 @@ Windows PowerShell:
 ```powershell
 # once
 python src/experiment/generator.py gen --design core --n 130 --seed 1 --out data/runs/main/main
-# per configuration and stage, e.g. Haiku without thinking, pilot with 20 fund sets
+# per configuration and stage, e.g. Haiku and Sonnet without thinking, pilot with 20 fund sets
+# --effort: same level as the D10 rule (the level of the thinking configurations), for all Anthropic configurations
 $env:ANTHROPIC_API_KEY = "..."
 python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 `
-    --thinking none --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_haiku_none.jsonl
+    --thinking none --effort medium --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_haiku_none.jsonl
+python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-sonnet-5-5 `
+    --thinking between_tools --effort medium --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_sonnet_none.jsonl
 # afterwards: scores over all runs in data/runs/main/
 python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl (Get-ChildItem data/runs/main/runs_*.jsonl).FullName `
     --out data/runs/main/scores.csv
@@ -152,10 +155,13 @@ Mac/Linux:
 ```bash
 # once
 python src/experiment/generator.py gen --design core --n 130 --seed 1 --out data/runs/main/main
-# per configuration and stage, e.g. Haiku without thinking, pilot with 20 fund sets
+# per configuration and stage, e.g. Haiku and Sonnet without thinking, pilot with 20 fund sets
+# --effort: same level as the D10 rule (the level of the thinking configurations), for all Anthropic configurations
 export ANTHROPIC_API_KEY=...
 python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 \
-    --thinking none --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_haiku_none.jsonl
+    --thinking none --effort medium --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_haiku_none.jsonl
+python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-sonnet-5-5 \
+    --thinking between_tools --effort medium --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_sonnet_none.jsonl
 # afterwards: scores over all runs in data/runs/main/
 python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl data/runs/main/runs_*.jsonl \
     --out data/runs/main/scores.csv

@@ -215,9 +215,64 @@ def fake_anthropic(monkeypatch, usage):
     return sent
 
 
-def anthropic_args(thinking, temperature=None):
-    return argparse.Namespace(provider="anthropic", model="claude-sonnet-5-5", thinking=thinking,
-                              temperature=temperature, max_tokens=8000)
+def anthropic_args(thinking, temperature=None, effort=None, provider="anthropic"):
+    return argparse.Namespace(provider=provider, model="claude-sonnet-5-5", thinking=thinking,
+                              temperature=temperature, max_tokens=8000, effort=effort)
+
+
+def test_anthropic_effort_sent_without_thinking(monkeypatch):
+    from types import SimpleNamespace as NS
+    usage = NS(input_tokens=900, output_tokens=250, output_tokens_details=NS(thinking_tokens=0))
+    msgs = [{"role": "user", "content": "x"}]
+    sent = fake_anthropic(monkeypatch, usage)
+    runner.make_caller(anthropic_args("between_tools", effort="medium"))(msgs, {})
+    assert sent["thinking"] == {"type": "between_tools"}                    # type only in the thinking object
+    assert sent["extra_body"] == {"output_config": {"effort": "medium"}}
+    assert "temperature" not in sent
+    sent = fake_anthropic(monkeypatch, usage)
+    runner.make_caller(anthropic_args("none", effort="medium"))(msgs, {})
+    assert sent["thinking"] == {"type": "disabled"}
+    assert sent["extra_body"] == {"output_config": {"effort": "medium"}}
+    sent = fake_anthropic(monkeypatch, usage)
+    runner.make_caller(anthropic_args("medium", effort="medium"))(msgs, {})   # same value: allowed, redundant
+    assert sent["thinking"] == {"type": "adaptive"} and sent["extra_body"] == {"output_config": {"effort": "medium"}}
+
+
+def test_effort_conflicts_stop(monkeypatch, tmp_path, capsys):
+    assert runner.effort_problem(anthropic_args("between_tools", effort="high")) is None
+    assert runner.effort_problem(anthropic_args("medium")) is None
+    assert "contradicts" in runner.effort_problem(anthropic_args("medium", effort="high"))
+    assert "Anthropic only" in runner.effort_problem(anthropic_args("none", effort="medium", provider="gemini"))
+    assert "Anthropic only" in runner.effort_problem(anthropic_args("low", effort="low", provider="openai"))
+    fake_anthropic(monkeypatch, None)
+    with pytest.raises(SystemExit, match="contradicts"):
+        runner.make_caller(anthropic_args("high", effort="low"))
+    tasks = tmp_path / "t.jsonl"
+    tasks.write_text("", encoding="utf-8")
+    out = tmp_path / "r.jsonl"
+    rc = runner.main([str(tasks), "--provider", "mock", "--thinking", "medium", "--effort", "low", "--out", str(out)])
+    assert rc == 2 and "contradicts" in capsys.readouterr().err
+    assert not out.exists() and not Path(str(out) + ".meta.json").exists()   # stopped before anything was written
+
+
+def test_effort_in_meta_records_guard_and_default_name(task_file, tmp_path, capsys):
+    out = tmp_path / "runs.jsonl"
+    assert mock(task_file, out, "--n-sets", "1", "--effort", "medium") == 0
+    meta = json.loads(Path(str(out) + ".meta.json").read_text(encoding="utf-8"))
+    assert meta["effort"] == "medium" and "effort" in runner.GUARDED
+    assert {r["effort"] for r in read(out)} == {"medium"}                     # every result line
+    assert mock(task_file, out, "--n-sets", "1") == 2                          # restart without --effort stops
+    assert "effort" in capsys.readouterr().err
+    old = tmp_path / "old.jsonl"                                                # meta without the field (older runs)
+    assert mock(task_file, old, "--n-sets", "1") == 0
+    m = json.loads(Path(str(old) + ".meta.json").read_text(encoding="utf-8"))
+    del m["effort"]
+    Path(str(old) + ".meta.json").write_text(json.dumps(m), encoding="utf-8")
+    assert mock(task_file, old, "--n-sets", "1") == 0                          # still continues without --effort
+    a = argparse.Namespace(provider="anthropic", model="claude-sonnet-5-5", thinking="between_tools", effort="medium")
+    assert runner.default_out(a).name == "runs_anthropic_claude-sonnet-5-5_between_tools_effort-medium.jsonl"
+    a.effort = None
+    assert runner.default_out(a).name == "runs_anthropic_claude-sonnet-5-5_between_tools.jsonl"
 
 
 def test_anthropic_between_tools_sends_only_the_type(monkeypatch):

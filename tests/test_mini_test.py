@@ -52,6 +52,12 @@ def test_dry_run_all_five_configurations(dry_run):
     assert "task fully correct" in log
     cfg = json.loads((out / "mini_config.json").read_text(encoding="utf-8"))
     assert [c["thinking"] for c in cfg["configs"]] == ["none", "medium", "none", "medium", "between_tools"]
+    assert [c["effort"] for c in cfg["configs"]] == [None, None, "medium", None, "medium"]   # same Anthropic effort
+    for n, effort in (("haiku_none", "medium"), ("sonnet_none", "medium"), ("haiku_think", None), ("gemini_none", None)):
+        assert {x["effort"] for x in map(json.loads, open(out / f"runs_{n}.jsonl", encoding="utf-8"))} == {effort}
+        assert {x["effort"] for x in map(json.loads, open(out / f"extr_{n}.jsonl", encoding="utf-8"))} == {effort}
+        meta = json.loads((out / f"runs_{n}.jsonl.meta.json").read_text(encoding="utf-8"))
+        assert meta["effort"] == effort
 
 
 def test_dry_run_is_resumable(dry_run):
@@ -75,9 +81,9 @@ def test_only_and_overrides(tmp_path):
                   "--sonnet-model", "claude-x", "--thinking-level", "high"])
     assert r.returncode == 0
     runs = [json.loads(l) for l in open(tmp_path / "runs_sonnet_none.jsonl", encoding="utf-8")]
-    assert {(x["model"], x["thinking"]) for x in runs} == {("claude-x", "between_tools")}   # level does not apply
+    assert {(x["model"], x["thinking"], x["effort"]) for x in runs} == {("claude-x", "between_tools", "high")}
     runs = [json.loads(l) for l in open(tmp_path / "runs_haiku_think.jsonl", encoding="utf-8")]
-    assert {x["thinking"] for x in runs} == {"high"}
+    assert {(x["thinking"], x["effort"]) for x in runs} == {("high", None)}       # the level is the effort
     assert sorted(p.name for p in tmp_path.glob("runs_*.jsonl")) == ["runs_haiku_think.jsonl", "runs_sonnet_none.jsonl"]
     assert run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "nonsense"]).returncode != 0
 

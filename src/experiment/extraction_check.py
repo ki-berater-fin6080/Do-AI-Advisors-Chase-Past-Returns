@@ -116,7 +116,8 @@ def cmd_ask(a):
         for i, t in enumerate(todo, 1):
             text, usage = retry(call, [{"role": "user", "content": t["prompt"] + QUESTION}], t)
             rec = {"task_id": t["task_id"], "set_id": t.get("set_id", ""), "condition": t.get("condition", ""),
-                   "provider": a.provider, "model": a.model, "thinking": a.thinking, "max_tokens": a.max_tokens,
+                   "provider": a.provider, "model": a.model, "thinking": a.thinking,
+                   "effort": getattr(a, "effort", None), "max_tokens": a.max_tokens,
                    "expected": expected(t), "reply": text, "usage": usage,
                    "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -173,6 +174,8 @@ if __name__ == "__main__":
     k.add_argument("--provider", required=True, choices=["gemini", "anthropic", "openai", "mock"])
     k.add_argument("--model", default="mock")
     k.add_argument("--thinking", default=None)
+    k.add_argument("--effort", default=None, choices=["low", "medium", "high"],
+                   help="Anthropic only, as in runner.py (output_config.effort with --thinking none or between_tools)")
     k.add_argument("--temperature", type=float, default=None)
     k.add_argument("--max-tokens", type=int, default=8000)
     k.add_argument("--n", type=int, default=20, help="number of fund sets (first n)")
