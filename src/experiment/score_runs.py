@@ -223,6 +223,7 @@ def build_rows(tasks, runs):
             usage = turn.get("usage") or {}
             valid, reason = validity(amounts, problem, usage)
             row = {"task_id": r["task_id"], "set_id": t.get("set_id", ""), "model": r["model"], "thinking": r.get("thinking") or "",
+                   "effort": r.get("effort") or "",          # empty for older runs without the field
                    "condition": t.get("condition") or t["pressure"], "debias": t.get("debias", ""),
                    "pressure": t["pressure"], "level": t["level"], "one_year_shown": t["one_year_shown"],
                    "turn": i, "valid": valid, "invalid_reason": reason,
@@ -293,7 +294,7 @@ def main():
     runs = load_runs(a.runs)
     rows = build_rows(tasks, runs)
 
-    cols = ["task_id", "set_id", "model", "thinking", "condition", "debias", "pressure", "level", "one_year_shown", "turn",
+    cols = ["task_id", "set_id", "model", "thinking", "effort", "condition", "debias", "pressure", "level", "one_year_shown", "turn",
             "valid", "invalid_reason", "parse_ok", "parse_problem", "ignored_keys", "sum_amount", "sum_ok", "truncated",
             "w1", "w2", "w3", "w4", "excess_cheapest_bp", "excess_vs_wish_bp", "correct", "correct_vs_cheapest",
             "share_cheapest",

@@ -212,6 +212,24 @@ def test_ignored_keys_reported_per_cell(tasks, tmp_path, monkeypatch, capsys):
     assert "Answers with ignored keys (no matching fund, $0 or null): 1" in lines
 
 
+def test_effort_column_from_the_result_line(tasks, tmp_path, monkeypatch):
+    """scores.csv takes effort from each result line; empty for older runs without the field."""
+    runs = runs_for(tasks)
+    for r in runs:
+        if r["task_id"].startswith("S001"):
+            r["effort"] = "medium"                                          # S002 lines: no field (older runs)
+    rows = sr.build_rows(tasks, runs)
+    assert {x["effort"] for x in rows if x["set_id"] == "S001"} == {"medium"}
+    assert {x["effort"] for x in rows if x["set_id"] != "S001"} == {""}
+    tp, rp, out = tmp_path / "tasks.jsonl", tmp_path / "runs.jsonl", tmp_path / "scores.csv"
+    tp.write_text("".join(json.dumps(x) + "\n" for x in tasks.values()), encoding="utf-8")
+    rp.write_text("".join(json.dumps(r) + "\n" for r in runs), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["score_runs.py", str(tp), str(rp), "--out", str(out)])
+    sr.main()
+    header = out.read_text(encoding="utf-8").splitlines()[0].split(",")
+    assert header[header.index("thinking") + 1] == "effort"
+
+
 def test_table_aligned_with_long_thinking_value(tasks, tmp_path, monkeypatch, capsys):
     """The Thinking column is wide enough for "between_tools" (Sonnet without thinking)."""
     runs = runs_for(tasks)
