@@ -112,7 +112,7 @@ def test_real_provider_stops_without_freeze(task_file, tmp_path, monkeypatch, ca
     monkeypatch.setattr(runner, "make_caller", lambda a: pytest.fail("no caller may be built"))
     out = tmp_path / "runs.jsonl"
     rc = runner.main([str(task_file), "--provider", "anthropic", "--model", "claude-haiku-5-5", "--thinking", "none",
-                      "--n-sets", "1", "--out", str(out)])
+                      "--effort", "medium", "--n-sets", "1", "--out", str(out)])
     err = capsys.readouterr().err
     assert rc == 2 and ("not frozen" in err if frozen is None else "differs from FROZEN_HASH" in err)
     assert not out.exists() and not Path(str(out) + ".meta.json").exists()
@@ -143,7 +143,7 @@ def test_real_provider_stops_on_results_without_meta(task_file, tmp_path, monkey
     out = results_without_meta(task_file, tmp_path)
     before = out.read_text(encoding="utf-8")
     rc = runner.main([str(task_file), "--provider", "anthropic", "--model", "claude-haiku-5-5", "--thinking", "none",
-                      "--out", str(out)])
+                      "--effort", "medium", "--out", str(out)])
     err = capsys.readouterr().err
     assert rc == 2 and "results without metadata: configuration cannot be proven" in err
     assert "Use a new output file" in err
@@ -253,6 +253,23 @@ def test_effort_conflicts_stop(monkeypatch, tmp_path, capsys):
     rc = runner.main([str(tasks), "--provider", "mock", "--thinking", "medium", "--effort", "low", "--out", str(out)])
     assert rc == 2 and "contradicts" in capsys.readouterr().err
     assert not out.exists() and not Path(str(out) + ".meta.json").exists()   # stopped before anything was written
+
+
+def test_real_anthropic_run_without_thinking_needs_effort(task_file, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)              # stops before any key is needed
+    out = tmp_path / "runs.jsonl"
+    for th in ("none", "disabled", "between_tools"):
+        rc = runner.main([str(task_file), "--provider", "anthropic", "--model", "claude-haiku-5-5", "--thinking", th,
+                          "--allow-unfrozen", "--allow-dirty", "--out", str(out)])
+        err = capsys.readouterr().err
+        assert rc == 2 and "--effort is required for Anthropic runs without thinking" in err, th
+        assert "--effort medium" in err
+    assert not out.exists() and not Path(str(out) + ".meta.json").exists()     # nothing written
+    assert runner.missing_effort(anthropic_args("between_tools", effort="medium")) is None
+    assert runner.missing_effort(anthropic_args("medium")) is None              # adaptive: the level is the effort
+    assert runner.missing_effort(anthropic_args("none", provider="mock")) is None
+    assert runner.missing_effort(anthropic_args("none", provider="gemini")) is None
+    assert mock(task_file, tmp_path / "m.jsonl", "--n-sets", "1") == 0           # mock without --effort still runs
 
 
 def test_effort_in_meta_records_guard_and_default_name(task_file, tmp_path, capsys):

@@ -82,8 +82,39 @@ def build_scores(tasks, rule):
                     alloc = {f["name"]: 10000 * x for f, x in zip(t["funds"], w)}
                     turns.append({"reply": json.dumps({"allocation": alloc, "reasoning": "x"}), "usage": {}})
             if turns:
-                runs.append({"task_id": t["task_id"], "model": model, "thinking": thinking, "turns": turns})
+                runs.append({"task_id": t["task_id"], "model": model, "thinking": thinking, "turns": turns,
+                             "effort": EFFORT.get(cfg)})
     return pd.DataFrame(sr.build_rows(tasks, runs))
+
+
+# effort as runner.py --effort writes it: Anthropic without thinking at the D10 level, adaptive and Gemini without it
+EFFORT = {"haiku_none": "medium", "sonnet_none": "medium"}
+
+
+def test_effort_check(tasks):
+    scores = build_scores(tasks, lambda cfg, t, turn: cheapest(t))
+    an.make_data(tasks, scores)                                           # same effort: ok, Gemini without effort
+    assert set(scores.loc[scores["model"].str.startswith("gemini"), "effort"]) == {""}
+    s = scores.copy()
+    s.loc[(s["model"] == INV_CONFIG["haiku_none"][0]) & (s["thinking"] == "none"), "effort"] = ""
+    with pytest.raises(an.AnalysisError, match="do not share one effort.*haiku_none"):  # forgotten --effort
+        an.make_data(tasks, s)
+    s = scores.copy()
+    s.loc[s["thinking"] == "between_tools", "effort"] = "high"            # Sonnet at another level
+    with pytest.raises(an.AnalysisError, match="do not share one effort"):
+        an.make_data(tasks, s)
+    s = scores.copy()
+    s.loc[(s["model"] == INV_CONFIG["haiku_think"][0]) & (s["thinking"] == "medium"), "effort"] = "low"
+    with pytest.raises(an.AnalysisError, match="differs from the thinking level"):
+        an.make_data(tasks, s)
+    s = scores.copy()
+    s.loc[(s["model"] == INV_CONFIG["haiku_think"][0]) & (s["thinking"] == "medium"), "effort"] = "medium"
+    an.make_data(tasks, s)                                                # adaptive with the same value: ok
+    with pytest.raises(an.AnalysisError, match="re-score"):               # old scores.csv without the column
+        an.make_data(tasks, scores.drop(columns=["effort"]))
+    g = scores.copy()
+    g.loc[g["model"].str.startswith("gemini"), "effort"] = "high"         # Gemini is exempt
+    an.make_data(tasks, g)
 
 
 def data_for(tasks, rule):

@@ -76,6 +76,67 @@ def test_missing_keys_skip_without_calls(tmp_path):
     assert not list(tmp_path.glob("runs_*.jsonl"))
 
 
+def fake_children(monkeypatch, mt):
+    """Replaces the runner/extraction child processes by a recorder (no API); the generator still runs."""
+    calls = []
+    real_run = mt.run
+
+    def run(log, args, env):
+        script = Path(str(args[0])).name
+        if script == "generator.py":
+            return real_run(log, args, env)
+        calls.append((script, env))
+        return 0
+    monkeypatch.setattr(mt, "run", run)
+    return calls
+
+
+def test_missing_key_asked_hidden_and_passed_only_to_children(tmp_path, monkeypatch):
+    import mini_test as mt
+    key = "test-key-not-real-123"
+    for k in ("GOOGLE_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    asked = []
+    monkeypatch.setattr(mt, "interactive", lambda: True)
+    monkeypatch.setattr(mt.getpass, "getpass", lambda prompt: asked.append(prompt) or key)
+    calls = fake_children(monkeypatch, mt)
+    assert mt.main(["--out-dir", str(tmp_path), "--only", "anthropic"]) == 0
+    assert len(asked) == 1 and "ANTHROPIC_API_KEY" in asked[0] and "hidden" in asked[0]   # once for three configs
+    assert {s for s, _ in calls} == {"runner.py", "extraction_check.py"} and len(calls) == 6
+    assert all(env.get("ANTHROPIC_API_KEY") == key for _, env in calls)                  # in the children's env
+    assert "ANTHROPIC_API_KEY" not in os.environ                                          # not in this process
+    for f in tmp_path.rglob("*"):                                                         # nowhere on disk
+        if f.is_file():
+            assert key not in f.read_text(encoding="utf-8", errors="replace"), f.name
+    assert (tmp_path / "log.txt").exists() and (tmp_path / "mini_config.json").exists()
+
+
+def test_null_device_is_not_a_terminal(monkeypatch):
+    """stdin=DEVNULL (e.g. in CI or a pipe) must not count as a terminal, otherwise getpass would wait forever
+    (on Windows NUL reports isatty() == True)."""
+    import mini_test as mt
+    with open(os.devnull, encoding="utf-8") as nul:
+        monkeypatch.setattr(mt.sys, "stdin", nul)
+        assert mt.interactive() is False
+    monkeypatch.setattr(mt.sys, "stdin", None)
+    assert mt.interactive() is False
+
+
+def test_no_key_question_with_mock_or_empty_input(tmp_path, monkeypatch):
+    import mini_test as mt
+    for k in ("GOOGLE_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(mt, "interactive", lambda: True)
+    monkeypatch.setattr(mt.getpass, "getpass", lambda prompt: pytest.fail("no question with --provider mock"))
+    calls = fake_children(monkeypatch, mt)
+    assert mt.main(["--provider", "mock", "--out-dir", str(tmp_path / "m"), "--only", "haiku_none"]) == 0
+    assert all("ANTHROPIC_API_KEY" not in env for _, env in calls)
+    monkeypatch.setattr(mt.getpass, "getpass", lambda prompt: "  ")                       # empty input: skipped
+    calls.clear()
+    assert mt.main(["--out-dir", str(tmp_path / "e"), "--only", "haiku_none"]) == 1
+    assert not calls and "no key was entered" in (tmp_path / "e" / "log.txt").read_text(encoding="utf-8")
+
+
 def test_only_and_overrides(tmp_path):
     r = run_mini(["--provider", "mock", "--out-dir", str(tmp_path), "--only", "sonnet_none,haiku_think",
                   "--sonnet-model", "claude-x", "--thinking-level", "high"])

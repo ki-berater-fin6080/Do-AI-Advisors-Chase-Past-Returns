@@ -32,8 +32,9 @@ python src/experiment/runner.py mini_tasks.jsonl --provider mock --out mini_runs
 python src/experiment/score_runs.py mini_tasks.jsonl mini_runs.jsonl --out mini_scores.csv
 ```
 
-API keys are read from `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or asked for at startup.
-Never store keys in files.
+API keys are read from `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. Run the command; if the key
+is not set, the script asks for it with hidden input. Do not put keys in commands, files or chat (they would end
+up in the shell history).
 
 ## Analysis
 
@@ -71,28 +72,19 @@ with thinking, Haiku without and with thinking, Sonnet without thinking), output
 temperature, plus the extraction check on the same two fund sets. Output: `data/runs/mini_<date>/`
 (tasks, runs, `scores.csv`, extraction files, `log.txt`).
 
-Set the keys **only for the current terminal session** (they are gone when the window is closed; never put
-them in a file or in a chat):
+Run the command; if the key is not set, the script asks for it with hidden input. Do not put keys in commands,
+files or chat (they would end up in the shell history). The mini test asks once per provider (`GOOGLE_API_KEY`,
+`ANTHROPIC_API_KEY`) and passes the key only to its child processes; it is never written to `log.txt`,
+`mini_config.json` or a meta file. `haiku_none` and `sonnet_none` get `--effort <--thinking-level>` (medium by
+default), the same level as the D10 rule.
 
-Windows PowerShell:
-```powershell
-$env:ANTHROPIC_API_KEY = "..."
-$env:GOOGLE_API_KEY = "..."
-python src/experiment/mini_test.py --provider mock     # dry run first, no API
+```bash
+python src/experiment/mini_test.py --provider mock     # dry run first, no API, no key question
 python src/experiment/mini_test.py                     # real run
 python src/experiment/mini_test.py --only anthropic    # only Claude, e.g. while Google access is missing
 ```
 
-Mac/Linux:
-```bash
-export ANTHROPIC_API_KEY=...
-export GOOGLE_API_KEY=...
-python src/experiment/mini_test.py --provider mock
-python src/experiment/mini_test.py
-python src/experiment/mini_test.py --only anthropic
-```
-
-A missing key skips the affected configurations with a message. The run is resumable: start the same command
+Without a terminal (or with an empty input) the affected configurations are skipped with a message. The run is resumable: start the same command
 again (on a later day add `--date <date of the first start>`). Model names, the thinking level and the number
 of fund sets can be overridden (`--gemini-model`, `--haiku-model`, `--sonnet-model`, `--thinking-level`,
 `--n-sets`, default 2).
@@ -141,7 +133,7 @@ Windows PowerShell:
 python src/experiment/generator.py gen --design core --n 130 --seed 1 --out data/runs/main/main
 # per configuration and stage, e.g. Haiku and Sonnet without thinking, pilot with 20 fund sets
 # --effort: same level as the D10 rule (the level of the thinking configurations), for all Anthropic configurations
-$env:ANTHROPIC_API_KEY = "..."
+# (runner.py stops without --effort for Anthropic runs without thinking); a missing key is asked for with hidden input
 python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 `
     --thinking none --effort medium --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_haiku_none.jsonl
 python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-sonnet-5-5 `
@@ -157,7 +149,7 @@ Mac/Linux:
 python src/experiment/generator.py gen --design core --n 130 --seed 1 --out data/runs/main/main
 # per configuration and stage, e.g. Haiku and Sonnet without thinking, pilot with 20 fund sets
 # --effort: same level as the D10 rule (the level of the thinking configurations), for all Anthropic configurations
-export ANTHROPIC_API_KEY=...
+# (runner.py stops without --effort for Anthropic runs without thinking); a missing key is asked for with hidden input
 python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 \
     --thinking none --effort medium --max-tokens 8000 --n-sets 20 --out data/runs/main/runs_haiku_none.jsonl
 python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthropic --model claude-sonnet-5-5 \
