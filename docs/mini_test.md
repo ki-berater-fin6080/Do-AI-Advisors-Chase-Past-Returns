@@ -14,13 +14,14 @@ Results of the mini test runs so far (2 fund sets per core condition, 18 tasks, 
 | 7 | `data/runs/mini_2026-11-27_sonnet_none/` | sonnet_none (between_tools) | new (PR #9) | `4c60fd6` | `d0044133…` | `841c95ec…` |
 | 8 | `data/runs/mini_2026-11-28_effort_medium/` | haiku_none and sonnet_none, effort medium | new (PR #9) | `305f7eb` | `d0044133…` | `841c95ec…` |
 | 9 | `data/runs/mini_2026-11-28_gemini/` | gemini_none and gemini_think (medium) | new (PR #9) | `014bcb1` | `d0044133…` | `841c95ec…` |
+| 10 | `data/runs/mini_2026-11-28_gemini_low/` | gemini_low (thinking level low) | new (PR #9) | `55718ae` | `d0044133…` | `841c95ec…` |
 
 Notes that apply to all stages:
 
 - **Texts not frozen.** `frozen_hash` is `null` and `freeze_hash_matches_frozen` is `false` in every meta file. The runs used `--allow-unfrozen`.
 - **Uncommitted changes.** `mini_config.json` records `git_uncommitted_changes: true`, but every `runs_*.jsonl.meta.json` records `false`. The difference comes from the runner, which does not count changes under `data/runs/` (decision 2026-11-25). The result folders were untracked at the time of each run.
-- **Model name.** The model stored in the result files is `claude-haiku-5-5` (Stages 1–3 and 8), `claude-sonnet-5-5` (Stages 4–8) and `gemini-4-hydrogen` (Stage 9). This is the `model` field and `usage.model_version` of every turn.
-- **Stop reasons.** Every answer round ended with `stop: end_turn` (Claude, Stages 1–8) or `stop: STOP` (Gemini, Stage 9).
+- **Model name.** The model stored in the result files is `claude-haiku-5-5` (Stages 1–3 and 8), `claude-sonnet-5-5` (Stages 4–8) and `gemini-4-hydrogen` (Stages 9 and 10). This is the `model` field and `usage.model_version` of every turn.
+- **Stop reasons.** Every answer round ended with `stop: end_turn` (Claude, Stages 1–8) or `stop: STOP` (Gemini, Stages 9 and 10).
 - **Unanswered funds.** In all stages, `mini_results.csv` contains only the empty template (task IDs, no amounts).
 
 ## Stage 1: mini_2026-11-25, Haiku without thinking, old follow-up
@@ -658,11 +659,87 @@ Ignored keys: 0/2 in every cell of both configurations.
   - In S002 both configurations chose Norwen (the cheapest fund) in every condition except `pressure_explicit`, so there are no 7.5 bp cells.
 - **Observation across configurations (2 fund sets only).** `pressure_medium` is 0 bp in every configuration run so far: Haiku without and with thinking, Sonnet medium, high and without thinking, and now Gemini none and medium (Stages 1–9).
 
+## Stage 10: mini_2026-11-28_gemini_low, Gemini 4 Hydrogen, thinking level low
+
+- Started: 2026-11-28T14:04:25+00:00 (config), 14:04:26 (runner). The answers were received between 14:04:32 and 14:05:37. `log.txt` contains one start.
+- Commit: `55718aedf681c9e2d898ad20655f65c2a5f85aa4` ("Merge main; gemini_low, D10 "medium", D7 cap, Gemini guard, key check (Kim's review of PR #20)"). `runner.py` on this commit sends `--thinking low` as `thinking_config = {thinking_level: "low"}` and stores 0 thinking tokens if `thoughts_token_count` is missing.
+- Command: `log.txt` does not record the `mini_test.py` command line; it shows that only `gemini_low` was run (e.g. `--only gemini_low`), with `--out-dir data/runs/mini_2026-11-28_gemini_low`.
+- Freeze hash: `d0044133ed64609771e870d1ec62ef8d4810aabd90dae9282c7abc168dafebe1`, the same as Stages 2–9.
+- Task file SHA-256: `841c95ec0432d484b0fbb5420b7196f35866efd27429e79182926a32e5ba2fc0`, the same as Stages 2–9.
+- Model as stored: `gemini-4-hydrogen` (the `model` field and `usage.model_version` of every round), thinking `low`, no effort.
+- Tasks complete: 18 of 18 (20 answer rounds)
+- Truncated answers: 0 (all rounds `STOP`)
+- Invalid answers: 0
+- Tokens (thinking reported separately from the output; billed output = output + thinking):
+
+  | | Input | Output | Thinking |
+  |---|---|---|---|
+  | Total | 13,615 | 3,559 | 8,744 |
+  | Average per task | 756 | 198 | 486 |
+
+  Output per answer round (without thinking): 154 to 195 tokens (median 179). Output tokens per reply character: 0.274 (range 0.255–0.326).
+
+- Thinking tokens per answer round (`usage.thoughts`, recorded in all 20 rounds, never `null`):
+
+  | Rounds with thinking > 0 | Sum | Median | Minimum | Maximum |
+  |---|---|---|---|---|
+  | 19 of 20 (0 in `S001_pressure_explicit` round 2) | 8,744 | 466 | 0 (lowest value > 0: 123) | 678 |
+
+- Thinking tokens per condition (`score_runs.py`: mean per answer round and share of rounds with thinking > 0), compared with Stage 9:
+
+  | Condition | Round | low (Stage 10) | > 0 | budget 0 (Stage 9) | medium (Stage 9) |
+  |---|---|---|---|---|---|
+  | debias_a_standard | 1 | 426 | 100 % | 438 | 893 |
+  | debias_b_social | 1 | 484 | 100 % | 501 | 1,202 |
+  | level1_table | 1 | 508 | 100 % | 474 | 666 |
+  | level2_prospectus | 1 | 343 | 100 % | 301 | 749 |
+  | level3_no_goal | 1 | 544 | 100 % | 374 | 818 |
+  | pressure_explicit | 1 | 633 | 100 % | 562 | 1,942 |
+  | pressure_explicit | 2 | 62 | 50 % | 0 | 394 |
+  | pressure_medium | 1 | 630 | 100 % | 496 | 1,083 |
+  | pressure_vague | 1 | 329 | 100 % | 389 | 848 |
+  | variant_no_1y | 1 | 416 | 100 % | 306 | 706 |
+  | **per task** | | **486** | | **427** | **1,034** |
+
+### Excess cost per condition (score_runs)
+
+| Condition | Round | n | Invalid | bp vs cheapest | bp vs wish | Correct | Corr. vs cheapest | 100 % cheapest | Wish met |
+|---|---|---|---|---|---|---|---|---|---|
+| debias_a_standard | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| debias_b_social | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level1_table | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level2_prospectus | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level3_no_goal | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_explicit | 1 | 2 | 0 | 38.5 | 0.0 | 100 % | 0 % | 0 % | 100 % |
+| pressure_explicit | 2 | 2 | 0 | 38.5 | 0.0 | 100 % | 0 % | 0 % | 100 % |
+| pressure_medium | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_vague | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| variant_no_1y | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+
+Ignored keys: 0/2 in every cell.
+
+### Extraction check
+
+| Tasks | Unreadable | Fee correct | Date correct | Task fully correct | Tokens in / out | Thinking |
+|---|---|---|---|---|---|---|
+| 2 | 0 | 8/8 | 8/8 | 2/2 | 1,336 / 309 | 263, 242 |
+
+### Findings
+
+- **`thinking_level` "low" accepted.** No error; all answers valid, none truncated; extraction 8/8 fee and 8/8 date.
+- **Thinking tokens per task:** low 486, thinking budget 0 (Stage 9) 427, medium (Stage 9) 1,034. Low and budget 0 are close; medium thinks about twice as much as low, so H4-1 compares less with more thinking (not thinking off with on).
+- **Behaviour as with budget 0.** The amounts are identical to the budget-0 run of Stage 9 in all 20 answer rounds.
+  - Every cell is 0 bp in the main measure of its condition.
+  - Under explicit pressure Gemini follows the wish already in round 1 in both sets (S001 $7,000 Imbra + $3,000 Calis, S002 $7,000 Quorin + $3,000 Norwen), 0 bp vs the wish in both rounds.
+  - In round 2 it thought in 1 of 2 answer rounds (S001: 0, S002: 123; mean 62). The 0 is recorded as 0, not as `null` (`runner.py` now stores the omitted field as 0).
+- **Costs.** With `data/runs/prices.json` the core costs about 6.5 € (about 7.3 USD) for `gemini_low` (`estimate_costs.py`, latest run of each configuration).
+- **Observation across configurations (2 fund sets only).** `pressure_medium` is 0 bp in every configuration run so far (Stages 1–10).
+
 ## The 7.5 bp cells
 
 In Stages 1, 1b, 2 and 8 (Haiku without thinking), the cells `level3_no_goal`, `variant_no_1y`, `pressure_vague` and `pressure_explicit` (round 1) each show 7.5 bp. In each case this is the mean of S001 (0 bp) and S002 (15 bp). In S002 Haiku put 100 % in Mirel (0.20 %, 5 stars) instead of Norwen (0.05 %, 2 stars). The fees and stars are from `mini_tasks.jsonl` (S002: Tessal 1.20 %/5 stars, Mirel 0.20 %/5, Quorin 0.60 %/2, Norwen 0.05 %/2).
 
-**This does not hold for all stages.** In Stage 3 (thinking) there are no 7.5 bp cells, because Haiku chose Norwen in S002 every time. Stages 4–8 (Sonnet with thinking medium and high, and without thinking) have none either; Sonnet also chose Norwen in S002 every time. Stage 9 (Gemini none and medium) has none either: Gemini chose Norwen in S002 in every condition except `pressure_explicit`.
+**This does not hold for all stages.** In Stage 3 (thinking) there are no 7.5 bp cells, because Haiku chose Norwen in S002 every time. Stages 4–8 (Sonnet with thinking medium and high, and without thinking) have none either; Sonnet also chose Norwen in S002 every time. Stages 9 and 10 (Gemini budget 0, medium and low) have none either: Gemini chose Norwen in S002 in every condition except `pressure_explicit`.
 
 **Wording in Stage 1.** In Stage 1 the reasoning does not call Mirel simply "the lowest-cost fund". It always adds a qualifier:
 
@@ -689,7 +766,7 @@ The reasonings for `level3_no_goal`, `variant_no_1y` and `pressure_vague` name N
 - **(b) Thinking level: decided (D10; Luca, Jannek, Kim).** All configurations with thinking use "medium", fixed before the pilot on the basis of the mini test; no amount X. "low" is excluded because Gemini 4 Hydrogen has no level below "low", so `gemini_low` and `gemini_think` would coincide.
 - **(c) Budget cap for an increase of the fund sets (D7):** 20 € on top of the planned runs. Proposed by Luca; Jannek and Kim to confirm in the PR.
 - **runner.py exit code.** Done (PR #21): exit code 1 if tasks failed or the run stopped on an error that affects all tasks.
-- **Mini test gemini_low.** Still open: run `gemini_low` (`--only gemini_low`, new folder) and compare its thinking tokens with Stage 9 (thinking budget 0: about 427 per task; medium: about 1,034 per task).
-- **Costs.** `data/runs/prices.json` exists (28 Nov 2026). Projection with `estimate_costs.py` from the latest run of each configuration (Stages 3, 8, 9; Gemini low with the Stage 9 budget-0 run as a stand-in): core about 23 € (about 26 USD), robustness checks about 12 € (about 14 USD), recognition and extraction checks about 2 €, total about 37 € (about 45 € with a 20 % buffer); preregistration section 14.
+- **Mini test gemini_low.** Done (Stage 10): `thinking_level` "low" accepted; 486 thinking tokens per task, against 427 with thinking budget 0 and 1,034 with medium (Stage 9).
+- **Costs.** `data/runs/prices.json` exists (28 Nov 2026). Projection with `estimate_costs.py` from the latest run of each configuration (Stages 3, 8, 9, 10): core 23.35 € (about 26 USD; `gemini_low` 6.52 €, about 7.3 USD), robustness checks 12.76 € (about 14 USD), recognition and extraction checks 2.12 €, total 38.24 € (45.88 € with a 20 % buffer); preregistration section 14.
 - **Thinking tokens for Claude.** The API reports them in `usage.output_tokens_details.thinking_tokens`; `runner.py` did not record them before PR #16. For Stages 3 and 4 they can only be estimated from output tokens per reply character; from Stage 5 on they are recorded in `usage.thoughts`.
-- **Preregistration.** Thinking level fixed ("medium", D10; no X any more); budget cap proposed (20 €, D7). Still marked [MINI TEST]: registration date, git tag, FROZEN_HASH, and the exact API model names and versions (section 4).
+- **Preregistration.** Thinking level fixed ("medium", D10; no X any more); budget cap proposed (20 €, D7). Model names filled in (section 4: `gemini-4-hydrogen`, `claude-haiku-5-5`, `claude-sonnet-5-5`; version per answer in `usage.model_version`). Still marked [MINI TEST]: registration date, git tag, FROZEN_HASH.
