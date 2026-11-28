@@ -18,6 +18,7 @@ between_tools) and only if set.
                budget_tokens or block_binding in the thinking object). Without --effort the model's default applies.
                With adaptive thinking --thinking already is the effort; a different --effort stops the run. Effort
                affects the whole answer, not only the thinking, so all Anthropic configurations use the same level.
+               A real Anthropic run with --thinking none or between_tools stops without --effort.
   python runner.py main_tasks.jsonl --provider anthropic --model claude-sonnet-5-5 --thinking between_tools --effort medium
 
 The API key is read from the environment variable (GOOGLE_API_KEY, ANTHROPIC_API_KEY,
@@ -88,6 +89,15 @@ def effort_problem(a):
     if th and th not in THINKING_OFF and th != "between_tools" and th != effort:
         return (f"--thinking {a.thinking} is adaptive thinking and already sets the effort; --effort {effort} "
                 f"contradicts it (leave out --effort or use the same value)")
+    return None
+
+
+def missing_effort(a):
+    """Real Anthropic run without thinking (none/disabled or between_tools) and without --effort: the model's default
+    effort would apply, which differs between models and can change (preregistration section 4). Message or None."""
+    th = (a.thinking or "").lower()
+    if a.provider == "anthropic" and (th in THINKING_OFF or th == "between_tools") and not getattr(a, "effort", None):
+        return "--effort is required for Anthropic runs without thinking; use the D10 level, e.g. --effort medium"
     return None
 
 
@@ -361,7 +371,8 @@ def main(argv=None):
                    help="result file (default: <project folder>/data/runs/runs_<provider>_<model>_<thinking>.jsonl, "
                         "independent of the current folder)")
     a = p.parse_args(argv)
-    problem = effort_problem(a)
+    # Only result runs: the coder (code_reasons.py) and the checks use make_caller() without this guard.
+    problem = effort_problem(a) or missing_effort(a)
     if problem:                                      # checked before anything is written or sent
         print(f"STOPPED: {problem}", file=sys.stderr)
         return 2
