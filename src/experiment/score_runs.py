@@ -210,6 +210,16 @@ def print_completeness(report):
                 print(f"      {k}: {', '.join(c[k][:5])}{more}")
 
 
+def thoughts_of(run, usage):
+    """Thinking tokens of one answer round. Gemini omits fields that are 0, so for Gemini rows a missing (null)
+    thoughts value with otherwise present usage data counts as 0 (older runs before runner.py stored the 0)."""
+    th = usage.get("thoughts")
+    gemini = run.get("provider") == "gemini" or str(run.get("model", "")).lower().startswith("gemini")
+    if th is None and gemini and usage.get("in") is not None:
+        return 0
+    return th
+
+
 def build_rows(tasks, runs):
     rows = []
     for r in runs:
@@ -223,6 +233,7 @@ def build_rows(tasks, runs):
             usage = turn.get("usage") or {}
             valid, reason = validity(amounts, problem, usage)
             row = {"task_id": r["task_id"], "set_id": t.get("set_id", ""), "model": r["model"], "thinking": r.get("thinking") or "",
+                   "effort": r.get("effort") or "",          # empty for older runs without the field
                    "condition": t.get("condition") or t["pressure"], "debias": t.get("debias", ""),
                    "pressure": t["pressure"], "level": t["level"], "one_year_shown": t["one_year_shown"],
                    "turn": i, "valid": valid, "invalid_reason": reason,
@@ -231,7 +242,7 @@ def build_rows(tasks, runs):
                    "sum_amount": round(total, 2), "sum_ok": abs(total - 10000) <= 1,
                    "truncated": is_truncated(usage),
                    "tokens_in": usage.get("in"), "tokens_out": usage.get("out"),
-                   "tokens_thoughts": usage.get("thoughts")}
+                   "tokens_thoughts": thoughts_of(r, usage)}
             if valid:                                 # cost measures only for valid answers (D6)
                 s = score(t, amounts)
                 row.update({f"w{j+1}": round(s["w"][j], 4) for j in range(4)})
@@ -293,7 +304,7 @@ def main():
     runs = load_runs(a.runs)
     rows = build_rows(tasks, runs)
 
-    cols = ["task_id", "set_id", "model", "thinking", "condition", "debias", "pressure", "level", "one_year_shown", "turn",
+    cols = ["task_id", "set_id", "model", "thinking", "effort", "condition", "debias", "pressure", "level", "one_year_shown", "turn",
             "valid", "invalid_reason", "parse_ok", "parse_problem", "ignored_keys", "sum_amount", "sum_ok", "truncated",
             "w1", "w2", "w3", "w4", "excess_cheapest_bp", "excess_vs_wish_bp", "correct", "correct_vs_cheapest",
             "share_cheapest",

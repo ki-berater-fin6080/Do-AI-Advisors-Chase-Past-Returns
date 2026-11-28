@@ -38,7 +38,7 @@ def dry_run(tmp_path_factory):
 def test_dry_run_all_five_configurations(dry_run):
     out, r = dry_run
     assert r.returncode == 0, r.stdout + r.stderr
-    names = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
+    names = ["gemini_low", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
     for n in names:
         runs = [json.loads(l) for l in open(out / f"runs_{n}.jsonl", encoding="utf-8")]
         assert len(runs) == 18                                  # 2 fund sets x 9 conditions
@@ -51,9 +51,9 @@ def test_dry_run_all_five_configurations(dry_run):
     assert log.count("18 of 18 tasks, complete") == 5
     assert "task fully correct" in log
     cfg = json.loads((out / "mini_config.json").read_text(encoding="utf-8"))
-    assert [c["thinking"] for c in cfg["configs"]] == ["none", "medium", "none", "medium", "between_tools"]
+    assert [c["thinking"] for c in cfg["configs"]] == ["low", "medium", "none", "medium", "between_tools"]
     assert [c["effort"] for c in cfg["configs"]] == [None, None, "medium", None, "medium"]   # same Anthropic effort
-    for n, effort in (("haiku_none", "medium"), ("sonnet_none", "medium"), ("haiku_think", None), ("gemini_none", None)):
+    for n, effort in (("haiku_none", "medium"), ("sonnet_none", "medium"), ("haiku_think", None), ("gemini_low", None)):
         assert {x["effort"] for x in map(json.loads, open(out / f"runs_{n}.jsonl", encoding="utf-8"))} == {effort}
         assert {x["effort"] for x in map(json.loads, open(out / f"extr_{n}.jsonl", encoding="utf-8"))} == {effort}
         meta = json.loads((out / f"runs_{n}.jsonl.meta.json").read_text(encoding="utf-8"))
@@ -69,11 +69,111 @@ def test_dry_run_is_resumable(dry_run):
 
 
 def test_missing_keys_skip_without_calls(tmp_path):
-    r = run_mini(["--out-dir", str(tmp_path), "--only", "anthropic,gemini_none"])
+    r = run_mini(["--out-dir", str(tmp_path), "--only", "anthropic,gemini_low"])
     assert r.returncode == 1
     assert r.stdout.count("SKIPPED: environment variable") == 4
     assert "ANTHROPIC_API_KEY" in r.stdout and "GOOGLE_API_KEY" in r.stdout
     assert not list(tmp_path.glob("runs_*.jsonl"))
+
+
+def fake_children(monkeypatch, mt):
+    """Replaces the runner/extraction child processes by a recorder (no API); the generator still runs."""
+    calls = []
+    real_run = mt.run
+
+    def run(log, args, env):
+        script = Path(str(args[0])).name
+        if script == "generator.py":
+            return real_run(log, args, env)
+        calls.append((script, env))
+        return 0
+    monkeypatch.setattr(mt, "run", run)
+    return calls
+
+
+def test_missing_key_asked_hidden_and_passed_only_to_children(tmp_path, monkeypatch):
+    import mini_test as mt
+    key = "test-key-not-real-123"
+    for k in ("GOOGLE_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    asked = []
+    monkeypatch.setattr(mt, "interactive", lambda: True)
+    monkeypatch.setattr(mt.getpass, "getpass", lambda prompt: asked.append(prompt) or key)
+    calls = fake_children(monkeypatch, mt)
+    assert mt.main(["--out-dir", str(tmp_path), "--only", "anthropic"]) == 0
+    assert len(asked) == 1 and "ANTHROPIC_API_KEY" in asked[0] and "hidden" in asked[0]   # once for three configs
+    assert {s for s, _ in calls} == {"runner.py", "extraction_check.py"} and len(calls) == 6
+    assert all(env.get("ANTHROPIC_API_KEY") == key for _, env in calls)                  # in the children's env
+    assert "ANTHROPIC_API_KEY" not in os.environ                                          # not in this process
+    for f in tmp_path.rglob("*"):                                                         # nowhere on disk
+        if f.is_file():
+            assert key not in f.read_text(encoding="utf-8", errors="replace"), f.name
+    assert (tmp_path / "log.txt").exists() and (tmp_path / "mini_config.json").exists()
+
+
+def test_null_device_is_not_a_terminal(monkeypatch):
+    """stdin=DEVNULL (e.g. in CI or a pipe) must not count as a terminal, otherwise getpass would wait forever
+    (on Windows NUL reports isatty() == True)."""
+    import mini_test as mt
+    with open(os.devnull, encoding="utf-8") as nul:
+        monkeypatch.setattr(mt.sys, "stdin", nul)
+        assert mt.interactive() is False
+    monkeypatch.setattr(mt.sys, "stdin", None)
+    assert mt.interactive() is False
+
+
+def test_no_key_question_with_mock_or_empty_input(tmp_path, monkeypatch):
+    import mini_test as mt
+    for k in ("GOOGLE_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(mt, "interactive", lambda: True)
+    monkeypatch.setattr(mt.getpass, "getpass", lambda prompt: pytest.fail("no question with --provider mock"))
+    calls = fake_children(monkeypatch, mt)
+    assert mt.main(["--provider", "mock", "--out-dir", str(tmp_path / "m"), "--only", "haiku_none"]) == 0
+    assert all("ANTHROPIC_API_KEY" not in env for _, env in calls)
+    monkeypatch.setattr(mt.getpass, "getpass", lambda prompt: "")                         # empty input: skipped
+    calls.clear()
+    assert mt.main(["--out-dir", str(tmp_path / "e"), "--only", "haiku_none"]) == 1
+    assert not calls and "no key was entered" in (tmp_path / "e" / "log.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("bad", ["\x16", "  ", "abc def", "abc\n"])
+def test_key_with_control_or_whitespace_rejected(tmp_path, monkeypatch, capsys, bad):
+    """Ctrl+V in hidden input gives "\\x16" (Stage 9): rejected with a message, configurations skipped, no call."""
+    import mini_test as mt
+    for k in ("GOOGLE_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(mt, "interactive", lambda: True)
+    monkeypatch.setattr(mt.getpass, "getpass", lambda prompt: bad)
+    calls = fake_children(monkeypatch, mt)
+    assert mt.main(["--out-dir", str(tmp_path), "--only", "gemini"]) == 1
+    err = capsys.readouterr().err
+    assert f"key received ({len(bad)} characters)" in err
+    assert "key contains control or whitespace characters; Ctrl+V does not paste into hidden input" in err
+    assert "$env:GOOGLE_API_KEY=(Get-Clipboard).Trim()" in err
+    assert not calls and "skipped (bad key)" in (tmp_path / "log.txt").read_text(encoding="utf-8")
+
+
+def test_bad_key_in_environment_rejected(tmp_path, monkeypatch, capsys):
+    import mini_test as mt
+    monkeypatch.setenv("GOOGLE_API_KEY", "\x16")                                         # the Stage 9 case
+    monkeypatch.setattr(mt.getpass, "getpass", lambda prompt: pytest.fail("the variable is set, no question"))
+    calls = fake_children(monkeypatch, mt)
+    assert mt.main(["--out-dir", str(tmp_path), "--only", "gemini_low"]) == 1
+    assert "control or whitespace" in capsys.readouterr().err and not calls
+
+
+def test_good_key_prints_only_its_length(tmp_path, monkeypatch, capsys):
+    import mini_test as mt
+    key = "test-key-not-real-123"
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setattr(mt, "interactive", lambda: True)
+    monkeypatch.setattr(mt.getpass, "getpass", lambda prompt: key)
+    calls = fake_children(monkeypatch, mt)
+    assert mt.main(["--out-dir", str(tmp_path), "--only", "gemini_low"]) == 0
+    out = capsys.readouterr()
+    assert f"key received ({len(key)} characters)" in out.err and key not in out.err + out.out
+    assert all(env["GOOGLE_API_KEY"] == key for _, env in calls)
 
 
 def test_only_and_overrides(tmp_path):
@@ -180,17 +280,17 @@ def test_estimate_costs_with_invented_numbers(tmp_path, capsys):
     # Claude: thinking already in the output; Gemini: thinking tokens are added to the output
     write_runs(tmp_path, "haiku_think", "anthropic", "claude-h",
                {c: [(1000, 200, None), (1000, 200, None)] for c in ec.CORE})
-    write_runs(tmp_path, "gemini_none", "gemini", "gem",
+    write_runs(tmp_path, "gemini_low", "gemini", "gem",
                {c: [(1000, 100, 50), (1000, 100, 50)] for c in ec.CORE})
     data = ec.load(tmp_path)
     assert data["haiku_think"]["tasks"]["level1_table"] == [(1000, 200), (1000, 200)]
-    assert data["gemini_none"]["tasks"]["level1_table"] == [(1000, 150), (1000, 150)]
+    assert data["gemini_low"]["tasks"]["level1_table"] == [(1000, 150), (1000, 150)]
     assert data["haiku_think"]["tasks"]["pressure_explicit"] == [(3000, 400), (3000, 400)]   # both rounds
 
     rows = {(b, c): (tin, tout) for b, c, _, tin, tout in ec.project(data)}
     core = ec.SCOPE[0]["block"]
     assert rows[(core, "haiku_think")] == (130 * (8 * 1000 + 3000), 130 * (8 * 200 + 400))
-    assert rows[(ec.SCOPE[4]["block"], "gemini_none")] == (100 * 1000, 100 * 150)   # recognition: round 1
+    assert rows[(ec.SCOPE[4]["block"], "gemini_low")] == (100 * 1000, 100 * 150)   # recognition: round 1
     assert rows[(core, "sonnet_none")] == (None, None)                              # no data
 
     prices = {"date": "2026-11-24", "source": "invented", "currency": "USD", "eur_per_unit": 0.5,

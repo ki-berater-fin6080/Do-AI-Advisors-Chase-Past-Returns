@@ -112,7 +112,7 @@ def test_real_provider_stops_without_freeze(task_file, tmp_path, monkeypatch, ca
     monkeypatch.setattr(runner, "make_caller", lambda a: pytest.fail("no caller may be built"))
     out = tmp_path / "runs.jsonl"
     rc = runner.main([str(task_file), "--provider", "anthropic", "--model", "claude-haiku-5-5", "--thinking", "none",
-                      "--n-sets", "1", "--out", str(out)])
+                      "--effort", "medium", "--n-sets", "1", "--out", str(out)])
     err = capsys.readouterr().err
     assert rc == 2 and ("not frozen" in err if frozen is None else "differs from FROZEN_HASH" in err)
     assert not out.exists() and not Path(str(out) + ".meta.json").exists()
@@ -143,7 +143,7 @@ def test_real_provider_stops_on_results_without_meta(task_file, tmp_path, monkey
     out = results_without_meta(task_file, tmp_path)
     before = out.read_text(encoding="utf-8")
     rc = runner.main([str(task_file), "--provider", "anthropic", "--model", "claude-haiku-5-5", "--thinking", "none",
-                      "--out", str(out)])
+                      "--effort", "medium", "--out", str(out)])
     err = capsys.readouterr().err
     assert rc == 2 and "results without metadata: configuration cannot be proven" in err
     assert "Use a new output file" in err
@@ -255,6 +255,23 @@ def test_effort_conflicts_stop(monkeypatch, tmp_path, capsys):
     assert not out.exists() and not Path(str(out) + ".meta.json").exists()   # stopped before anything was written
 
 
+def test_real_anthropic_run_without_thinking_needs_effort(task_file, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)              # stops before any key is needed
+    out = tmp_path / "runs.jsonl"
+    for th in ("none", "disabled", "between_tools"):
+        rc = runner.main([str(task_file), "--provider", "anthropic", "--model", "claude-haiku-5-5", "--thinking", th,
+                          "--allow-unfrozen", "--allow-dirty", "--out", str(out)])
+        err = capsys.readouterr().err
+        assert rc == 2 and "--effort is required for Anthropic runs without thinking" in err, th
+        assert "--effort medium" in err
+    assert not out.exists() and not Path(str(out) + ".meta.json").exists()     # nothing written
+    assert runner.missing_effort(anthropic_args("between_tools", effort="medium")) is None
+    assert runner.missing_effort(anthropic_args("medium")) is None              # adaptive: the level is the effort
+    assert runner.missing_effort(anthropic_args("none", provider="mock")) is None
+    assert runner.missing_effort(anthropic_args("none", provider="gemini")) is None
+    assert mock(task_file, tmp_path / "m.jsonl", "--n-sets", "1") == 0           # mock without --effort still runs
+
+
 def test_effort_in_meta_records_guard_and_default_name(task_file, tmp_path, capsys):
     out = tmp_path / "runs.jsonl"
     assert mock(task_file, out, "--n-sets", "1", "--effort", "medium") == 0
@@ -316,3 +333,107 @@ def test_anthropic_thinking_tokens_helper_variants():
     assert runner.anthropic_thinking_tokens(NS(output_tokens_details=NS())) is None
     assert runner.anthropic_thinking_tokens(NS(output_tokens_details={"thinking_tokens": 12})) == 12
     assert runner.anthropic_thinking_tokens(NS(output_tokens_details=NS(thinking_tokens=0))) == 0
+
+
+# --- exit code: non-zero if tasks are left open (mini_test.py relies on it) ---
+
+MOCK_CALL = runner.make_caller(argparse.Namespace(provider="mock"))       # before any monkeypatch
+
+
+def failing_caller(monkeypatch, fail):
+    """Mock caller that raises for the task ids in fail (message -> error text); no retries, no API."""
+    good = MOCK_CALL
+
+    def call(messages, task):
+        if task["task_id"] in fail:
+            raise RuntimeError(fail[task["task_id"]])
+        return good(messages, task)
+    monkeypatch.setattr(runner, "make_caller", lambda a: call)
+    monkeypatch.setattr(runner, "with_retry", lambda fn, *args: fn(*args))
+
+
+def test_exit_code_1_when_stopped_on_an_error_for_all_tasks(task_file, tmp_path, monkeypatch, capsys):
+    first = json.loads(task_file.read_text(encoding="utf-8").splitlines()[0])["task_id"]
+    failing_caller(monkeypatch, {first: "REJECTED (HTTP 400): 400 Bad Request"})
+    out = tmp_path / "runs.jsonl"
+    assert runner.main([str(task_file), "--provider", "mock", "--model", "m", "--thinking", "none", "--workers", "1",
+                        "--out", str(out)]) == 1
+    err = capsys.readouterr().err
+    assert "Stopping: this error affects all tasks" in err and "STOPPED after 0 of 27 tasks" in err
+    assert out.read_text(encoding="utf-8") == ""                             # no answers recorded
+
+
+def test_exit_code_1_when_single_tasks_fail_and_0_after_the_retry(task_file, tmp_path, monkeypatch, capsys):
+    ids = [json.loads(l)["task_id"] for l in task_file.read_text(encoding="utf-8").splitlines() if l.strip()]
+    failing_caller(monkeypatch, {ids[1]: "boom", ids[4]: "boom"})
+    out = tmp_path / "runs.jsonl"
+    args = [str(task_file), "--provider", "mock", "--model", "m", "--thinking", "none", "--out", str(out)]
+    assert runner.main(args) == 1
+    assert "2 of 27 tasks failed" in capsys.readouterr().err
+    assert len(read(out)) == 25                                                # the other tasks are kept
+    failing_caller(monkeypatch, {})
+    assert runner.main(args) == 0                                              # retry: only the 2 open tasks
+    assert len(read(out)) == 27
+    assert runner.main(args) == 0                                              # nothing open: still 0
+
+
+# --- Gemini 4: thinking cannot be switched off; missing thinking count = 0 ---
+
+def gemini_args(thinking, model="gemini-4-hydrogen"):
+    return argparse.Namespace(provider="gemini", model=model, thinking=thinking, temperature=None, max_tokens=8000,
+                              effort=None)
+
+
+def test_gemini4_without_thinking_or_with_budget_stops(task_file, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setattr(runner.getpass, "getpass", lambda prompt: pytest.fail("stops before any key is needed"))
+    for th in ("none", "off", "disabled", "0", "1024"):
+        msg = runner.gemini_thinking_problem(gemini_args(th))
+        assert msg and "Gemini 4 cannot switch thinking off; use low, medium, high" in msg, th
+        with pytest.raises(SystemExit, match="cannot switch thinking off"):
+            runner.make_caller(gemini_args(th))                                  # also extraction/recognition
+    out = tmp_path / "r.jsonl"
+    assert runner.main([str(task_file), "--provider", "gemini", "--model", "gemini-4-hydrogen", "--thinking", "none",
+                        "--allow-unfrozen", "--allow-dirty", "--out", str(out)]) == 2
+    assert "cannot switch thinking off" in capsys.readouterr().err and not out.exists()
+    for th in ("low", "medium", "high", "xhigh"):
+        assert runner.gemini_thinking_problem(gemini_args(th)) is None
+    assert runner.gemini_thinking_problem(gemini_args("none", model="gemini-2.5-flash")) is None   # older models
+
+
+def test_gemini_usage_missing_thinking_count_is_zero():
+    from types import SimpleNamespace as NS
+    full = NS(prompt_token_count=1000, candidates_token_count=200, thoughts_token_count=400)
+    assert runner.gemini_usage(full) == {"in": 1000, "out": 200, "thoughts": 400}
+    omitted = NS(prompt_token_count=1000, candidates_token_count=200, thoughts_token_count=None)   # Google omits 0
+    assert runner.gemini_usage(omitted)["thoughts"] == 0
+    assert runner.gemini_usage(NS())["thoughts"] is None                        # no usage data at all: unknown
+
+
+# --- API keys: control or whitespace characters are rejected, the key is never printed ---
+
+@pytest.mark.parametrize("bad", ["\x16", " ", "abc def", "abc\t", "abc\r\n", ""])
+def test_bad_key_rejected(monkeypatch, capsys, bad):
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setattr(runner.getpass, "getpass", lambda prompt: bad)
+    with pytest.raises(SystemExit) as e:
+        runner.get_key("gemini")
+    if bad:
+        assert "GOOGLE_API_KEY: key contains control or whitespace characters; Ctrl+V does not paste into hidden " \
+               "input, use right-click or $env:GOOGLE_API_KEY=(Get-Clipboard).Trim()" in str(e.value)
+        assert f"key received ({len(bad)} characters)" in capsys.readouterr().err
+    monkeypatch.setenv("GOOGLE_API_KEY", "\x16")                                 # bad key in the variable (Stage 9)
+    with pytest.raises(SystemExit, match="control or whitespace"):
+        runner.get_key("gemini")
+
+
+def test_good_key_only_its_length_is_printed(monkeypatch, capsys):
+    key = "test-key-not-real-123"
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(runner.getpass, "getpass", lambda prompt: key)
+    assert runner.get_key("anthropic") == key
+    out = capsys.readouterr()
+    assert f"key received ({len(key)} characters)" in out.err and key not in out.err + out.out
+    monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+    monkeypatch.setattr(runner.getpass, "getpass", lambda prompt: pytest.fail("no question when the variable is set"))
+    assert runner.get_key("anthropic") == key and "key received" not in capsys.readouterr().err

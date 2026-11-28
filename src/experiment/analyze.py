@@ -9,8 +9,9 @@ All confirmatory tests are one-sided with alpha = 0.05 and Holm-corrected within
 core (H1-H4, exactly 23 tests) and extension (H5a-H7b, 24 / 22 / 20 tests for --agent-version full / reduced / none).
 Only valid answers (valid = True) enter the tests. Paired tests use only complete pairs (by fund set); the number of
 dropped pairs is reported. The script never calls an API and reads only the two input files (plus --agent).
-H4 (LADDER, pressure_medium): Gemini no thinking -> thinking, Haiku no thinking -> thinking, Haiku no thinking ->
-Sonnet no thinking (model size only; preregistration C13).
+H4 (LADDER, pressure_medium): Gemini low -> medium thinking (amount of thinking; preregistration C14), Haiku no
+thinking -> thinking, Haiku no thinking -> Sonnet no thinking (model size only; preregistration C13). Before the analysis all Anthropic rows must share one effort
+(column effort, or the thinking level with adaptive thinking); otherwise the script stops (Gemini is exempt).
 
 Choices that the preregistration leaves open (proposed as clarifications, see README "Analysis"):
   - clustered standard errors: task fixed effects absorbed (within transformation by task_id), CR1 factor
@@ -59,15 +60,16 @@ from scipy import optimize, stats
 # Rows of scores.csv that match none of these keys are left out and reported in a warning.
 # ----------------------------------------------------------------------------------------------------------------
 CONFIGS = {
-    ("gemini-4-hydrogen", "none"): "gemini_none",       # PLACEHOLDER
+    ("gemini-4-hydrogen", "low"): "gemini_low",         # C14: Gemini 4 cannot switch thinking off
     ("gemini-4-hydrogen", "medium"): "gemini_think",    # PLACEHOLDER
     ("claude-haiku-5-5", "none"): "haiku_none",         # PLACEHOLDER
     ("claude-haiku-5-5", "medium"): "haiku_think",      # PLACEHOLDER
     ("claude-sonnet-5-5", "between_tools"): "sonnet_none",   # C13: thinking off (Sonnet 5.5 rejects "disabled")
 }
-CONFIG_ORDER = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
-# H4: no thinking -> thinking (Gemini, Haiku); Haiku -> Sonnet, both without thinking (model size only, C13)
-LADDER = [("gemini_none", "gemini_think"), ("haiku_none", "haiku_think"), ("haiku_none", "sonnet_none")]
+CONFIG_ORDER = ["gemini_low", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
+# H4: Gemini low -> medium thinking (amount of thinking, C14); Haiku no thinking -> thinking; Haiku -> Sonnet, both
+# without thinking (model size only, C13)
+LADDER = [("gemini_low", "gemini_think"), ("haiku_none", "haiku_think"), ("haiku_none", "sonnet_none")]
 # ----------------------------------------------------------------------------------------------------------------
 
 ALPHA = 0.05
@@ -235,7 +237,7 @@ def load_tasks(path):
 
 
 def load_scores(path):
-    return pd.read_csv(path, dtype={"model": str, "thinking": str, "set_id": str, "task_id": str, "condition": str})
+    return pd.read_csv(path, dtype={"model": str, "thinking": str, "effort": str, "set_id": str, "task_id": str, "condition": str})
 
 
 def max_wish_bp(funds):
@@ -306,6 +308,32 @@ def build_funds(answers, tasks):
     return out[cols]
 
 
+THINKING_NONE = ("", "none", "off", "disabled", "between_tools")      # not adaptive thinking
+
+
+def check_effort(a):
+    """All Anthropic rows (model claude-...) must run with the same effort (preregistration section 4): the column
+    effort, or with adaptive thinking the thinking level (which is the effort there). With adaptive thinking an effort
+    different from the level is a contradiction. Gemini is exempt (thinking budget 0 has no effort parameter)."""
+    claude = a[a["model"].str.startswith("claude")]
+    if claude.empty:
+        return
+    effort = claude["effort"] if "effort" in claude.columns else pd.Series("", index=claude.index)
+    effort = effort.fillna("").astype(str).str.strip().str.lower()
+    adaptive = ~claude["thinking"].isin(THINKING_NONE)
+    clash = adaptive & (effort != "") & (effort != claude["thinking"])
+    if clash.any():
+        r = claude[clash].iloc[0]
+        raise AnalysisError(f"{r['configuration']}: effort {effort[clash].iloc[0]!r} differs from the thinking level "
+                            f"{r['thinking']!r} (with adaptive thinking the level is the effort)")
+    effective = effort.where(~adaptive | (effort != ""), claude["thinking"])
+    if effective.nunique() != 1:
+        per_cfg = {c: sorted(set(effective[claude["configuration"] == c])) for c in sorted(set(claude["configuration"]))}
+        raise AnalysisError(f"Anthropic configurations do not share one effort ({per_cfg}; empty = model default). "
+                            f"Runs without thinking need runner.py --effort at the D10 level; re-score with the current "
+                            f"score_runs.py so that scores.csv has the column effort")
+
+
 def make_data(tasks, scores, strict=True):
     need = ["task_id", "set_id", "model", "thinking", "condition", "turn", "valid", "w1", "w2", "w3", "w4",
             "excess_cheapest_bp", "excess_vs_wish_bp"]
@@ -332,6 +360,7 @@ def make_data(tasks, scores, strict=True):
     a["configuration"] = [CONFIGS.get(k) for k in keys]
     unmapped = sorted({k for k, c in zip(keys, a["configuration"]) if c is None})
     a = a[a["configuration"].notna()].copy()
+    check_effort(a)
     if strict:
         absent = [c for c in CONFIG_ORDER if c not in set(a["configuration"])]
         if absent:

@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CORE = ["level1_table", "level2_prospectus", "level3_no_goal", "variant_no_1y", "pressure_vague",
         "pressure_medium", "pressure_explicit", "debias_a_standard", "debias_b_social"]
 ROBUST = ["level3_no_goal", "pressure_medium", "pressure_explicit"]     # default conditions of --design robust
-ALL = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
+ALL = ["gemini_low", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
 
 EXTRACTION_SETS = 20   # fund sets of the extraction check per configuration (outline plan)
 BUFFER = 0.2

@@ -1,0 +1,11 @@
+{
+  "date": "2026-11-28",
+  "source": "https://platform.claude.com/docs/en/about-claude/pricing ; https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/",
+  "currency": "USD",
+  "eur_per_unit": 0.89,
+  "per_million_tokens": {
+    "gemini-4-hydrogen": {"input": 1.50, "output": 7.50},
+    "claude-haiku-5-5": {"input": 0.10, "output": 0.50},
+    "claude-sonnet-5-5": {"input": 2.00, "output": 10.00}
+  }
+}

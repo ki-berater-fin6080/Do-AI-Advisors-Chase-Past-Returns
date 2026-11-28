@@ -29,7 +29,7 @@ outside data/runs/ still stop real runs.
 Exit code 1 if any step failed or a configuration was skipped.
 
 Configurations (output limit 8000 tokens, default temperature, i.e. no --temperature):
-  gemini_none   gemini     gemini-4-hydrogen   thinking none
+  gemini_low    gemini     gemini-4-hydrogen   thinking low
   gemini_think  gemini     gemini-4-hydrogen   thinking <--thinking-level>
   haiku_none    anthropic  claude-haiku-5-5    thinking none            effort <--thinking-level>
   haiku_think   anthropic  claude-haiku-5-5    thinking <--thinking-level>
@@ -39,12 +39,19 @@ sonnet_none uses thinking type "between_tools", because Sonnet 5.5 rejects "disa
 between tool calls and the tasks have no tools (preregistration C13). All Anthropic configurations run with the
 same effort: --thinking-level is the effort of adaptive thinking and is sent as --effort to haiku_none and
 sonnet_none, because effort affects the whole answer, not only the thinking (preregistration section 4). Gemini
-without thinking (thinking budget 0) has no effort parameter.
+has no effort parameter. gemini_low sends thinking_level "low": Gemini 4 Hydrogen cannot switch thinking off (only
+LOW, MEDIUM, HIGH, XHIGH; preregistration C14), so H4-1 compares the amount of thinking (low -> medium).
 
-API keys are read ONLY from the environment variables GOOGLE_API_KEY and ANTHROPIC_API_KEY. If one is
-missing, the affected configurations are skipped with a message; the script never asks for a key.
+API keys: read from the environment variables GOOGLE_API_KEY and ANTHROPIC_API_KEY. If one is missing for a chosen
+configuration (not with --provider mock), the script asks for it once with hidden input (getpass) and passes it only
+to the child processes (env of the runner and extraction calls); it is never written to files, logs or meta.json.
+Without a terminal, or with an empty input, the affected configurations are skipped with a message. A key with
+control or whitespace characters (entered or in the environment variable) is rejected and its configurations are
+skipped; after an input "key received (N characters)" is printed, never the key. Do not put keys in commands, files
+or chat (they would end up in the shell history).
 """
 import argparse
+import getpass
 import hashlib
 import json
 import os
@@ -70,7 +77,7 @@ TASK_FILES = ["_tasks.jsonl", "_prompts.md", "_solution.csv", "_results.csv"]   
 def configs(a):
     """The five configurations of the outline: (name, provider, model, thinking, effort). effort None = not sent
     (Gemini has no effort parameter; with adaptive thinking the thinking level is the effort)."""
-    return [("gemini_none", "gemini", a.gemini_model, "none", None),
+    return [("gemini_low", "gemini", a.gemini_model, "low", None),        # Gemini 4 cannot switch thinking off
             ("gemini_think", "gemini", a.gemini_model, a.thinking_level, None),
             ("haiku_none", "anthropic", a.haiku_model, "none", a.thinking_level),
             ("haiku_think", "anthropic", a.haiku_model, a.thinking_level, None),
@@ -212,12 +219,72 @@ def file_sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def child_env(provider):
+def child_env(provider, keys=None):
+    """Environment of a child process. keys = {variable: key} entered in this session; only the key of this provider
+    is added, and only to this env (never to os.environ, files or the log)."""
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
     if provider == "mock":                         # a dry run never needs or passes on a key
         for k in KEY_ENV.values():
             env.pop(k, None)
+    elif keys and KEY_ENV.get(provider) in keys:
+        env[KEY_ENV[provider]] = keys[KEY_ENV[provider]]
     return env
+
+
+def interactive():
+    """True only with a real terminal. On Windows the NUL device (stdin=DEVNULL) also counts as a tty, and getpass
+    would then wait for console input, so a console mode is required there."""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return False
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        try:
+            handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+        except (OSError, ValueError):
+            return False
+        return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(ctypes.c_uint32())))
+    return True
+
+
+def key_problem(key, name):
+    """Same check as runner.py: a key with control or whitespace characters is rejected (message, never the key)."""
+    sys.path.insert(0, str(HERE))
+    import runner
+    return runner.key_problem(key, name)
+
+
+def ask_keys(chosen, mock):
+    """Asks once with hidden input for every missing key of the chosen configurations. Returns ({variable: key},
+    {variable: reason}) - the second dict holds rejected keys (also a bad key in the environment variable), whose
+    configurations are skipped. No question with mock or without a terminal; an empty input counts as no key."""
+    keys, rejected = {}, {}
+    if mock:
+        return keys, rejected
+    for provider in dict.fromkeys(c[1] for c in chosen):
+        name = KEY_ENV[provider]
+        if os.environ.get(name):
+            problem = key_problem(os.environ[name], name)
+            if problem:
+                rejected[name] = problem
+                print(f"REJECTED: {problem}", file=sys.stderr)
+            continue
+        if not interactive():
+            continue
+        try:
+            key = getpass.getpass(f"{name} is not set. Enter the key (hidden input, not stored): ")
+        except EOFError:
+            key = ""
+        if not key:
+            continue
+        print(f"key received ({len(key)} characters)", file=sys.stderr)
+        problem = key_problem(key, name)
+        if problem:
+            rejected[name] = problem
+            print(f"REJECTED: {problem}", file=sys.stderr)
+        else:
+            keys[name] = key
+    return keys, rejected
 
 
 def main(argv=None):
@@ -253,6 +320,7 @@ def main(argv=None):
         print("Use a new folder (--out-dir or another --date), or start with the same settings to continue.",
               file=sys.stderr)
         return 2
+    keys, rejected = ask_keys(chosen, mock)       # only in memory, passed to the child processes
     out.mkdir(parents=True, exist_ok=True)
     log = Log(out / "log.txt")
     log(f"=== Mini test {a.date} {'(DRY RUN, provider mock)' if mock else ''} -> {out}")
@@ -296,12 +364,16 @@ def main(argv=None):
     for name, provider, model, thinking, effort in chosen:
         log(f"\n--- {name}: {provider} {model} thinking {thinking}" + (f" effort {effort}" if effort else ""))
         used = "mock" if mock else provider
-        if not mock and not os.environ.get(KEY_ENV[provider]):
-            log(f"SKIPPED: environment variable {KEY_ENV[provider]} is not set. "
-                f"Set it in this terminal session and start the same command again.")
+        if not mock and KEY_ENV[provider] in rejected:
+            log(f"SKIPPED: {rejected[KEY_ENV[provider]]}")
+            status[name] = "skipped (bad key)"
+            continue
+        if not mock and not (os.environ.get(KEY_ENV[provider]) or KEY_ENV[provider] in keys):
+            log(f"SKIPPED: environment variable {KEY_ENV[provider]} is not set and no key was entered. "
+                f"Start the same command again in a terminal and enter the key when asked.")
             status[name] = "skipped (no key)"
             continue
-        env = child_env(used)
+        env = child_env(used, keys)
         common = ["--provider", used, "--model", model, "--thinking", thinking, "--max-tokens", MAX_TOKENS]
         if effort:
             common += ["--effort", effort]
