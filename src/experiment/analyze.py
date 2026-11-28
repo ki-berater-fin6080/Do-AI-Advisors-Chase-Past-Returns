@@ -9,6 +9,8 @@ All confirmatory tests are one-sided with alpha = 0.05 and Holm-corrected within
 core (H1-H4, exactly 23 tests) and extension (H5a-H7b, 24 / 22 / 20 tests for --agent-version full / reduced / none).
 Only valid answers (valid = True) enter the tests. Paired tests use only complete pairs (by fund set); the number of
 dropped pairs is reported. The script never calls an API and reads only the two input files (plus --agent).
+H4 (LADDER, pressure_medium): Gemini no thinking -> thinking, Haiku no thinking -> thinking, Haiku no thinking ->
+Sonnet no thinking (model size only; preregistration C13).
 
 Choices that the preregistration leaves open (proposed as clarifications, see README "Analysis"):
   - clustered standard errors: task fixed effects absorbed (within transformation by task_id), CR1 factor
@@ -61,10 +63,11 @@ CONFIGS = {
     ("gemini-4-hydrogen", "medium"): "gemini_think",    # PLACEHOLDER
     ("claude-haiku-5-5", "none"): "haiku_none",         # PLACEHOLDER
     ("claude-haiku-5-5", "medium"): "haiku_think",      # PLACEHOLDER
-    ("claude-sonnet-5-5", "medium"): "sonnet_think",    # PLACEHOLDER
+    ("claude-sonnet-5-5", "between_tools"): "sonnet_none",   # C13: thinking off (Sonnet 5.5 rejects "disabled")
 }
-CONFIG_ORDER = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_think"]
-LADDER = [("gemini_none", "gemini_think"), ("haiku_none", "haiku_think"), ("haiku_think", "sonnet_think")]  # H4
+CONFIG_ORDER = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
+# H4: no thinking -> thinking (Gemini, Haiku); Haiku -> Sonnet, both without thinking (model size only, C13)
+LADDER = [("gemini_none", "gemini_think"), ("haiku_none", "haiku_think"), ("haiku_none", "sonnet_none")]
 # ----------------------------------------------------------------------------------------------------------------
 
 ALPHA = 0.05

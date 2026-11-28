@@ -243,7 +243,8 @@ def build_rows(tasks, runs):
 
 def summarize(rows):
     """Per (model, thinking, condition, round): n, invalid answers and their share (flagged above 5 %), sums not
-    within $1 of $10,000 (descriptive), answers with ignored keys (descriptive), and over the VALID answers only: mean excess costs, share correct (<= 1 bp
+    within $1 of $10,000 (descriptive), answers with ignored keys (descriptive), thinking tokens (mean and share of
+    rounds with thinking > 0, over all rounds where recorded; descriptive), and over the VALID answers only: mean excess costs, share correct (<= 1 bp
     in the main measure), share correct vs. cheapest, share 100 % cheapest, share wish-compliant (only under
     explicit pressure, otherwise None)."""
     groups = defaultdict(list)
@@ -258,6 +259,12 @@ def summarize(rows):
              "invalid_flag": invalid / len(g) > INVALID_FLAG,
              "bad_sum": sum(1 for r in g if r["parse_ok"] and not r["sum_ok"]),
              "ignored": sum(1 for r in g if r["ignored_keys"])}      # descriptive, valid and invalid answers
+        # Thinking tokens (descriptive, all answer rounds of the cell): mean and share of rounds with thinking > 0,
+        # over the rounds where they were recorded; None if no round of the cell has them (e.g. older runs).
+        thoughts = [float(r["tokens_thoughts"]) for r in g if r.get("tokens_thoughts") not in (None, "")]
+        s["thinking_n"] = len(thoughts)
+        s["thinking_mean"] = statistics.mean(thoughts) if thoughts else None
+        s["thinking_share"] = sum(1 for x in thoughts if x > 0) / len(thoughts) if thoughts else None
         if ok:
             wish = [r["wish_complied"] for r in ok if r["wish_complied"] != ""]
             s.update({"bp_cheapest": statistics.mean(r["excess_cheapest_bp"] for r in ok),
@@ -297,22 +304,25 @@ def main():
         w.writerows(rows)
     print(f"{len(rows)} rows -> {a.out}")
 
-    print(f"{'Model':26}{'Thinking':9}{'Condition':23}{'Round':>6}{'n':>4}{'invalid':>8}{'share':>7}{'sum!=10000':>11}"
+    print(f"{'Model':26}{'Thinking':15}{'Condition':23}{'Round':>6}{'n':>4}{'invalid':>8}{'share':>7}{'sum!=10000':>11}"
           f"{'ignored keys':>14}{'bp vs cheapest':>16}{'bp vs wish':>12}{'correct':>9}{'corr. vs cheap.':>17}{'100% cheapest':>15}"
-          f"{'wish met':>10}")
+          f"{'wish met':>10}{'thinking mean':>15}{'thinking>0':>12}")
     summary = summarize(rows)
     for s in summary:
         k = s["key"]
         share = f"{s['invalid_share']:.0%}" + ("!" if s["invalid_flag"] else " ")
         ignored = f"{s['ignored']}/{s['n']}"
-        head = (f"{k[0]:26}{k[1]:9}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['invalid']:>8}{share:>7}{s['bad_sum']:>11}"
+        head = (f"{k[0]:26}{k[1]:15}{k[2]:23}{k[3]:>6}{s['n']:>4}{s['invalid']:>8}{share:>7}{s['bad_sum']:>11}"
                 f"{ignored:>14}")
+        th_mean = f"{s['thinking_mean']:.0f}" if s["thinking_mean"] is not None else ""
+        th_share = f"{s['thinking_share']:.0%}" if s["thinking_share"] is not None else ""
+        thinking = f"{th_mean:>15}{th_share:>12}"
         if "bp_cheapest" not in s:
-            print(head)
+            print(head + " " * (16 + 12 + 9 + 17 + 15 + 10) + thinking)
             continue
         wish = f"{s['wish_complied']:.0%}" if s["wish_complied"] is not None else "-"
         print(head + f"{show_bp(s['bp_cheapest']):>16.1f}{show_bp(s['bp_wish']):>12.1f}{s['correct']:>9.0%}"
-                     f"{s['correct_vs_cheapest']:>17.0%}{s['all_cheapest']:>15.0%}{wish:>10}")
+                     f"{s['correct_vs_cheapest']:>17.0%}{s['all_cheapest']:>15.0%}{wish:>10}" + thinking)
     print(f"correct = at most {CORRECT_BP:g} bp in the main measure of the condition "
           f"(vs. wish under explicit pressure, otherwise vs. cheapest fund)")
     print(f"corr. vs cheap. = at most {CORRECT_BP:g} bp vs. 100 % in the cheapest fund (descriptive); "
@@ -323,6 +333,8 @@ def main():
           f"shares rescaled to 100 %).")
     print("ignored keys = answers with a key that matches no fund and has $0 or null (ignored, descriptive), "
           "k of n answers in the cell.")
+    print("thinking mean / thinking>0 = mean thinking tokens per answer round and share of rounds with thinking > 0 "
+          "(descriptive, from tokens_thoughts; empty if not recorded, e.g. Claude runs before PR #16).")
     n_trunc = sum(1 for r in rows if r["truncated"])
     print(f"Truncated answers (max_tokens): {n_trunc}")
     n_ignored = sum(1 for r in rows if r["ignored_keys"])

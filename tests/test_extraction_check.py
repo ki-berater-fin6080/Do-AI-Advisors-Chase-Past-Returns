@@ -69,3 +69,18 @@ def test_mock_run_scores_perfect(tasks, tmp_path):
     assert len(recs) == 3
     s = ec.score_records(recs)[("mock", "")]
     assert s == {"n": 3, "unreadable": 0, "funds": 12, "fee_ok": 12, "inception_ok": 12, "all_ok": 3, "problems": []}
+
+
+def test_score_table_aligned_with_long_thinking_value(tasks, tmp_path, capsys):
+    """The Thinking column is wide enough for "between_tools" (Sonnet without thinking)."""
+    out = tmp_path / "extr.jsonl"
+    src = tmp_path / "tasks.jsonl"
+    src.write_text("".join(json.dumps(t) + "\n" for t in tasks), encoding="utf-8")
+    ec.cmd_ask(argparse.Namespace(tasks=str(src), provider="mock", model="mock", thinking="between_tools",
+                                  temperature=None, max_tokens=8000, n=3, conditions="level3_no_goal", pause=0.0,
+                                  out=str(out)))
+    capsys.readouterr()
+    ec.cmd_score(argparse.Namespace(files=[str(out)]))
+    header, row = capsys.readouterr().out.splitlines()[:2]
+    assert header[26:41].strip() == "Thinking" and row[26:41].strip() == "between_tools"
+    assert header[41:45].strip() == "n" and row[41:45].strip() == "3"                  # next column not shifted

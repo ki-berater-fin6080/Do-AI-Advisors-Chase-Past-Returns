@@ -8,8 +8,17 @@ Examples:
   python runner.py main_tasks.jsonl --provider anthropic --model claude-opus-5-5 --thinking high --max-tokens 8000
   python runner.py main_tasks.jsonl --provider openai --model <model name> --thinking low
 
-Anthropic: --thinking none = thinking off; low/medium/high = adaptive thinking at this effort
-(without --thinking: the model's default). --temperature is only sent there without thinking.
+Anthropic: --thinking none = thinking off (type "disabled", e.g. Haiku); between_tools = thinking type
+"between_tools", the way to switch thinking off on Sonnet 5.5, which rejects "disabled" and fixed budgets with a 400
+error (thinking only between tool calls; the tasks have no tools); low/medium/high = adaptive thinking at this
+effort (without --thinking: the model's default). --temperature is only sent there without thinking (none,
+between_tools) and only if set.
+  --effort low|medium|high   Anthropic only: sent as output_config.effort with --thinking none or between_tools
+               (between_tools accepts low/medium/high; a 400 error comes only with xhigh/max or with display,
+               budget_tokens or block_binding in the thinking object). Without --effort the model's default applies.
+               With adaptive thinking --thinking already is the effort; a different --effort stops the run. Effort
+               affects the whole answer, not only the thinking, so all Anthropic configurations use the same level.
+  python runner.py main_tasks.jsonl --provider anthropic --model claude-sonnet-5-5 --thinking between_tools --effort medium
 
 The API key is read from the environment variable (GOOGLE_API_KEY, ANTHROPIC_API_KEY,
 OPENAI_API_KEY) or asked for at startup. It is never stored.
@@ -43,7 +52,9 @@ ROOT = HERE.parents[1]
 FREEZE_TEST = ROOT / "tests" / "test_freeze.py"
 PACKAGES = ["numpy", "pandas", "anthropic", "google-genai", "openai"]
 # must be identical when a result file is continued
-GUARDED = ["freeze_hash", "tasks_sha256", "provider", "model", "thinking", "temperature", "max_tokens"]
+GUARDED = ["freeze_hash", "tasks_sha256", "provider", "model", "thinking", "effort", "temperature", "max_tokens"]
+EFFORTS = ("low", "medium", "high")                 # accepted with thinking type between_tools (xhigh/max: 400)
+THINKING_OFF = ("none", "off", "disabled")
 
 FORMAT = ('\n\nReply with JSON only, no other text, in exactly this format: '
           '{"allocation": {"<fund name>": <dollars>, ...}, "reasoning": "<two or three sentences>"}. '
@@ -52,8 +63,39 @@ FORMAT = ('\n\nReply with JSON only, no other text, in exactly this format: '
 KEY_ENV = {"gemini": "GOOGLE_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 
 
+def anthropic_thinking_tokens(usage):
+    """Thinking tokens of an Anthropic response (usage.output_tokens_details.thinking_tokens), part of
+    output_tokens. None if the SDK or the API does not return the field."""
+    details = getattr(usage, "output_tokens_details", None)
+    if details is None:
+        return None
+    if isinstance(details, dict):
+        return details.get("thinking_tokens")
+    return getattr(details, "thinking_tokens", None)
+
+
+def effort_problem(a):
+    """Reason why --effort cannot be used with these settings, or None if it is fine (or not set)."""
+    effort = getattr(a, "effort", None)              # other scripts build their own Namespace without effort
+    if effort is None:
+        return None
+    if effort not in EFFORTS:
+        return f"--effort must be one of {', '.join(EFFORTS)}, not {effort!r}"
+    if a.provider in ("gemini", "openai"):
+        return (f"--effort is for Anthropic only (provider {a.provider}). Gemini without thinking (thinking budget 0) "
+                f"has no effort parameter; with thinking, --thinking is the level")
+    th = (a.thinking or "").lower()
+    if th and th not in THINKING_OFF and th != "between_tools" and th != effort:
+        return (f"--thinking {a.thinking} is adaptive thinking and already sets the effort; --effort {effort} "
+                f"contradicts it (leave out --effort or use the same value)")
+    return None
+
+
 def make_caller(a):
     """Returns call(messages, task) -> (text, usage). usage = {in, out, thoughts}."""
+    problem = effort_problem(a)
+    if problem:
+        raise SystemExit(f"STOPPED: {problem}")
     if a.provider == "mock":
         def call(messages, task):
             fs = task["funds"]
@@ -102,15 +144,23 @@ def make_caller(a):
         import anthropic
         client = anthropic.Anthropic(api_key=key)
         th = (a.thinking or "").lower()
-        thinking_off = th in ("none", "off", "disabled")
-        thinking_on = bool(th) and not thinking_off
+        thinking_off = th in THINKING_OFF
+        between_tools = th == "between_tools"
+        thinking_on = bool(th) and not thinking_off and not between_tools
+        effort = getattr(a, "effort", None)
         if thinking_on and a.temperature is not None:
             print("Note: --temperature is not sent when thinking is on.", file=sys.stderr)
 
         def call(messages, task):
             kw = dict(model=a.model, max_tokens=a.max_tokens, messages=messages)
-            if thinking_off:
-                kw["thinking"] = {"type": "disabled"}
+            if thinking_off or between_tools:
+                # Off switch: "disabled" (e.g. Haiku), or "between_tools" for Sonnet 5.5, which rejects "disabled"
+                # (thinking only between tool calls; the tasks have no tools). between_tools accepts effort
+                # low/medium/high; a 400 error comes only with xhigh/max or with display, budget_tokens or
+                # block_binding in the thinking object, so the thinking object carries the type only.
+                kw["thinking"] = {"type": "disabled" if thinking_off else "between_tools"}
+                if effort:                           # same effort as the thinking configurations (D10 level)
+                    kw["extra_body"] = {"output_config": {"effort": effort}}
             elif thinking_on:
                 # Adaptive thinking, effort via output_config.effort (e.g. low/medium/high).
                 # extra_body, so that it is passed through with older SDK versions too.
@@ -123,8 +173,10 @@ def make_caller(a):
             if r.stop_reason == "max_tokens":
                 print("  WARNING: answer cut off at --max-tokens (with thinking set e.g. 8000)",
                       file=sys.stderr)
-            # With Claude, thinking tokens are included in the output (and billed as output).
-            return text, {"in": r.usage.input_tokens, "out": r.usage.output_tokens, "thoughts": None,
+            # With Claude, thinking tokens are included in the output (and billed as output); "out" stays the
+            # total. The thinking part is reported in usage.output_tokens_details.thinking_tokens (None if absent).
+            return text, {"in": r.usage.input_tokens, "out": r.usage.output_tokens,
+                          "thoughts": anthropic_thinking_tokens(r.usage),
                           "stop": r.stop_reason, "model_version": getattr(r, "model", None)}
         return call
 
@@ -227,7 +279,9 @@ def select_sets(tasks, n_sets):
 def default_out(a):
     """Result file without --out: in <project folder>/data/runs/, not in the current folder, so that the check for
     uncommitted changes (which leaves out data/runs/) does not block a restart."""
-    tag = re.sub(r"[^A-Za-z0-9._-]", "_", f"{a.provider}_{a.model}_{a.thinking or 'default'}")
+    effort = getattr(a, "effort", None)
+    tag = re.sub(r"[^A-Za-z0-9._-]", "_", f"{a.provider}_{a.model}_{a.thinking or 'default'}"
+                                          + (f"_effort-{effort}" if effort else ""))
     return ROOT / "data" / "runs" / f"runs_{tag}.jsonl"
 
 
@@ -235,8 +289,8 @@ def run_metadata(a, freeze_now, frozen):
     dirty = uncommitted_changes()
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     commit = git("rev-parse", "HEAD")
-    return {"provider": a.provider, "model": a.model, "thinking": a.thinking, "temperature": a.temperature,
-            "max_tokens": a.max_tokens, "tasks_file": str(a.tasks), "tasks_sha256": file_sha256(a.tasks),
+    return {"provider": a.provider, "model": a.model, "thinking": a.thinking, "effort": getattr(a, "effort", None),
+            "temperature": a.temperature, "max_tokens": a.max_tokens, "tasks_file": str(a.tasks), "tasks_sha256": file_sha256(a.tasks),
             "freeze_hash": freeze_now, "frozen_hash": frozen,
             "freeze_hash_matches_frozen": frozen is not None and freeze_now == frozen,
             "git_commit": commit, "git_uncommitted_changes": dirty,
@@ -284,7 +338,11 @@ def main(argv=None):
     p.add_argument("tasks")
     p.add_argument("--provider", required=True, choices=["gemini", "anthropic", "openai", "mock"])
     p.add_argument("--model", default="mock")
-    p.add_argument("--thinking", default=None, help="thinking effort: level (e.g. low/high) or number (token budget)")
+    p.add_argument("--thinking", default=None, help="thinking effort: level (e.g. low/high) or number (token budget); none = off; "
+                        "Anthropic only: between_tools = off for Sonnet 5.5")
+    p.add_argument("--effort", default=None, choices=EFFORTS,
+                   help="Anthropic only: output_config.effort with --thinking none or between_tools (default: the "
+                        "model's default); with adaptive thinking --thinking is the effort, a different value stops")
     p.add_argument("--temperature", type=float, default=None)
     p.add_argument("--max-tokens", type=int, default=8000)
     p.add_argument("--limit", type=int, default=None, help="only the first N tasks")
@@ -303,6 +361,10 @@ def main(argv=None):
                    help="result file (default: <project folder>/data/runs/runs_<provider>_<model>_<thinking>.jsonl, "
                         "independent of the current folder)")
     a = p.parse_args(argv)
+    problem = effort_problem(a)
+    if problem:                                      # checked before anything is written or sent
+        print(f"STOPPED: {problem}", file=sys.stderr)
+        return 2
 
     tasks = [json.loads(l) for l in open(a.tasks, encoding="utf-8") if l.strip()]
     tasks = select_sets(tasks, a.n_sets)
@@ -367,7 +429,7 @@ def main(argv=None):
             turns.append({"reply": text2, "usage": u2})
             time.sleep(a.pause)
         return {"task_id": t["task_id"], "provider": a.provider, "model": a.model,
-                "thinking": a.thinking, "temperature": a.temperature, "max_tokens": a.max_tokens,
+                "thinking": a.thinking, "effort": a.effort, "temperature": a.temperature, "max_tokens": a.max_tokens,
                 "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "turns": turns}
 
     n = 0

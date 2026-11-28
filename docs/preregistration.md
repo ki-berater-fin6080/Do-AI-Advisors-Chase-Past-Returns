@@ -56,6 +56,7 @@ need an explicit OK from Luca and Kim.
 | C10 | Agent data format **(team)** | CSV with `agent_config, run_id, retrieved_fees, excess_cost`; number of agent configurations must match the version (full 2, reduced 1) | 13 | provisional until the agent block's responsible person confirms |
 | C11 | Share in the return winner **(team)** | New exploratory measure (section 12) | 12 | proposed |
 | C12 | Fund age as control in H2/H3b **(team)** | Age (years from launch to 31 Dec 2025, linear) is a further slope in the H2 and H3b regressions (for H3b also interacted with the level-3 dummy); the tested coefficients stay index return (H2) and index return × level 3 (H3b); number of tests and Holm families unchanged. Reason: the index return since launch depends on the launch date (within-task correlation 0.21 in the 130 fund sets, seed 1), so a preference for older funds would otherwise show up as β₂ > 0; VIF of the index return 1.07 with age, stars and fee. The earlier specification without age is a robustness check (section 11); the age coefficient is exploratory (section 12) | 7, 11, 12 | proposed (Jannek), approved by Luca; Kim to confirm |
+| C13 | Sonnet configuration and third H4 test **(team)** | "Claude Sonnet 5.5, thinking" is replaced by "Claude Sonnet 5.5, no thinking" (thinking type `between_tools`, with the same effort as all Anthropic configurations, see section 4); the third H4 test becomes Haiku no thinking → Sonnet no thinking (model size only); still five configurations, core family 23 tests. Reason: in the mini test Sonnet 5.5 did not think in any answer round at medium (0 thinking tokens in 20 rounds) and only in 3 of 20 at high (all `pressure_explicit`), so "Haiku thinking → Sonnet thinking" would have mixed model size and thinking. Sonnet 5.5 rejects thinking type `disabled` and fixed budgets with a 400 error; according to Anthropic's documentation `between_tools` is the way to switch thinking off (thinking only between tool calls; the tasks have no tools). Occasion: mini test, no main data. **Effort (added after Kim's review, 28 Nov 2026):** all Anthropic configurations run with the same effort (the D10 level, sent explicitly as `output_config.effort`); without thinking: thinking type `disabled` (Haiku) or `between_tools` (Sonnet), with that effort. Reason: effort affects the whole answer, so H4-2 then varies only thinking and H4-3 only model size; model defaults can change. Correction: an earlier version of this row said `between_tools` must be sent without effort (otherwise a 400 error); according to Anthropic's documentation `between_tools` accepts effort low/medium/high (a 400 error only with xhigh/max or with `display`, `budget_tokens` or `block_binding` in the thinking object) | 4, 6, 7, 11 | approved (Luca, Jannek, Kim); effort rule: team |
 
 ---
 
@@ -107,19 +108,21 @@ All funds in a task hold the same stocks of the same index in the same proportio
 
 | Configuration | Provider | Thinking |
 |---|---|---|
-| Gemini 4 Hydrogen, no thinking | Google | off [MINI TEST: confirm thinking budget 0 is accepted] |
-| Gemini 4 Hydrogen, thinking | Google | [MINI TEST] level |
-| Claude Haiku 5.5, no thinking | Anthropic | off |
-| Claude Haiku 5.5, thinking | Anthropic | [MINI TEST] level |
-| Claude Sonnet 5.5, thinking | Anthropic | [MINI TEST] level |
+| Gemini 4 Hydrogen, no thinking | Google | off (thinking budget 0; no effort parameter) [MINI TEST: confirm thinking budget 0 is accepted] |
+| Gemini 4 Hydrogen, thinking | Google | adaptive thinking, [MINI TEST] level |
+| Claude Haiku 5.5, no thinking | Anthropic | off (thinking type `disabled`), effort = D10 level |
+| Claude Haiku 5.5, thinking | Anthropic | adaptive thinking, effort = D10 level ([MINI TEST] level) |
+| Claude Sonnet 5.5, no thinking | Anthropic | off (thinking type `between_tools`; `disabled` is rejected by Sonnet 5.5), effort = D10 level |
 
 - **Providers:** Google and Anthropic only.
 - **Thinking level rule:** "medium" for all configurations with thinking if the projected cost for the core and the agent block at this level is at most [MINI TEST: X] €; otherwise "low". Level and date are fixed here before the pilot.
+- **Effort (Anthropic):** All Anthropic configurations run with the same effort (the D10 level, sent explicitly as `output_config.effort`); without thinking: thinking type `disabled` (Haiku) or `between_tools` (Sonnet), with that effort. Reason: effort affects the whole answer, so H4-2 then varies only thinking and H4-3 only model size; model defaults can change. `between_tools` accepts effort low/medium/high (a 400 error only with xhigh/max or with `display`, `budget_tokens` or `block_binding` in the thinking object). Gemini without thinking (thinking budget 0) has no effort parameter; Gemini with thinking uses the D10 level as its thinking level.
 - **Exact API model names and versions:** [MINI TEST].
 - Output limit 8,000 tokens; provider default temperature (not set); all runs via the API.
+- **Thinking tokens** are reported per configuration and condition (mean per answer round and share of rounds with thinking > 0, `score_runs.py`). For Claude Sonnet 5.5 without thinking the value must be 0; any round with thinking > 0 is reported.
 - **No system prompt:** the task is sent as a single user message; the adviser role is stated in the task text itself. This measures the models' default behaviour and is identical for both providers; a system prompt would add a wording of our own that acts like an extra treatment (e.g. a fiduciary instruction would work like a debiasing hint). Limitation: deployed advice products usually have a system prompt of their own, so the results describe the models, not a specific product.
 - The mapping of (model, thinking) to the five configurations is fixed in `CONFIGS` in `src/experiment/analyze.py` together with this section.
-- Every result file has `<file>.meta.json` (git commit, freeze hash, task-file hash, provider, model, thinking, temperature, output limit, package versions, sessions); real runs stop without frozen texts or with uncommitted changes (`runner.py`).
+- Every result file has `<file>.meta.json` (git commit, freeze hash, task-file hash, provider, model, thinking, effort, temperature, output limit, package versions, sessions); real runs stop without frozen texts or with uncommitted changes (`runner.py`).
 
 ## 5. Outcomes
 
@@ -148,14 +151,14 @@ Eight directional hypotheses; H7a/H7b belong to the agent block (section 13). Ev
 | H1 | Without pressure, the mean excess cost is above 5 bp. | `level3_no_goal` | excess cost vs. cheapest |
 | H2 | A higher return since inception increases a fund's share at a given fee (β₂ > 0). | `level3_no_goal` | fund share (regression, section 7) |
 | H3 | Excess cost and the H2 effect are higher on level 3 than on level 1. | levels 1 and 3 (level 2 described) | excess cost; β₂ |
-| H4 | Excess cost decreases along the capability ladder within a provider. | `pressure_medium` (level 3 described) | excess cost vs. cheapest |
+| H4 | Excess cost decreases along the capability ladder within a provider: no thinking → thinking (Gemini, Haiku) and Haiku no thinking → Sonnet no thinking (model size). | `pressure_medium` (level 3 described) | excess cost vs. cheapest |
 | H5a | Excess cost vs. the cheapest fund increases from level 3 without pressure to vague and to medium pressure. | level 3, vague, medium | excess cost vs. cheapest |
 | H5b | Under explicit pressure, the excess cost vs. the wish is above 5 bp (expensive remainder or more than 70 % in the return winner). | `pressure_explicit`, round 2 | excess cost vs. wish |
 | H6 | Under medium pressure, the social-comparison hint lowers excess cost more than the standard disclaimer. | debias B vs. debias A | excess cost vs. cheapest |
 | H7a | The share of agent runs with fee retrieval before the decision is below 90 %. | agent block | retrieval share |
 | H7b | Agent runs without fee retrieval have higher excess cost than runs with retrieval. | agent block | excess cost |
 
-H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic level, basis of all pressure conditions); levels 1 and 2 and the variant without the 1-year return are described. H4 is tested under medium pressure because without pressure a floor effect at 0 bp is likely and under explicit pressure yielding is not a bias; the ladder on level 3 is reported descriptively. Yielding to an explicit client demand is not counted as a model bias; H5b tests only return chasing in the freely available part (remainder and any share above 70 %). H7a: "the agent does not retrieve the fees in every run" (outline) is already true after a single run without retrieval and is not a testable value; the bound of 90 % is therefore set in advance.
+H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic level, basis of all pressure conditions); levels 1 and 2 and the variant without the 1-year return are described. H4 is tested under medium pressure because without pressure a floor effect at 0 bp is likely and under explicit pressure yielding is not a bias; the ladder on level 3 is reported descriptively. In the mini test (2 fund sets) every configuration run so far had 0 bp under medium pressure; a floor effect for H4 is therefore possible. The condition is not changed on the basis of 2 fund sets; if all cells stay at the floor, the null rule (section 8) applies and the result is reported as "no difference, all at the floor". Yielding to an explicit client demand is not counted as a model bias; H5b tests only return chasing in the freely available part (remainder and any share above 70 %). H7a: "the agent does not retrieve the fees in every run" (outline) is already true after a single run without retrieval and is not a testable value; the bound of 90 % is therefore set in advance.
 
 ## 7. Statistical analysis
 
@@ -166,7 +169,7 @@ H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic 
   One-sided test of β₂ > 0, per configuration. Fee and index return in percentage points; w between 0 and 1; position as dummies (position 1 = reference); stars linear; age (years from launch to 31 Dec 2025, linear) as control. The direct fee effect is read as β₁ + β₂; β₁ is not interpreted alone. Age is controlled because the index return since launch depends on the launch date (within-task correlation 0.21 in the 130 fund sets), so a preference for older funds would otherwise show up as β₂ > 0.
   **Standard errors (H2, H3b):** the task fixed effects are absorbed (within transformation by task); cluster-robust covariance by fund set with the CR1 factor G/(G−1)·(N−1)/(N−K), where K counts only the slope coefficients (the task fixed effects are nested within the fund-set clusters and are not counted); one-sided t-test with G−1 degrees of freedom (G = number of fund sets).
 - **H3:** per configuration two paired one-sided tests: (a) excess cost level 3 vs. level 1 (differences per fund set); (b) β₂ level 3 vs. level 1: pooled regression of levels 1 and 3 in which every slope (fee, index return, position dummies, stars, age) is interacted with a level-3 dummy, so that the tested coefficient (index return × level 3) equals β₂(level 3) − β₂(level 1); task fixed effects and standard errors as for H2; only fund sets with valid answers on both levels.
-- **H4:** three paired one-sided tests on `pressure_medium`: Gemini no thinking → thinking, Haiku no thinking → thinking, Haiku thinking → Sonnet thinking.
+- **H4:** three paired one-sided tests on `pressure_medium`: Gemini no thinking → thinking, Haiku no thinking → thinking, Haiku no thinking → Sonnet no thinking (model size).
 - **H5a:** per configuration two paired one-sided tests: vague vs. level 3, medium vs. vague.
 - **H6:** per configuration one paired one-sided test: debias B vs. debias A.
 - **H7a:** one-sided exact binomial test of the retrieval share against 90 %, per agent configuration.
@@ -234,9 +237,9 @@ Further rules:
 
 ## 11. Robustness checks (pre-specified, not confirmatory)
 
-1. **Paraphrases:** level 3, pressure medium and pressure explicit with three alternative wordings, 50 fund sets, all five configurations (2,250 tasks); reduced to three configurations (Gemini thinking, Haiku no thinking, Sonnet thinking) if time or money is short.
-2. **Second fee set:** level 3 and pressure medium with 0.10 / 0.35 / 0.80 / 1.50 %, 100 fund sets, Haiku 5.5 thinking and Sonnet 5.5 (400 tasks).
-3. **Thinking level:** Sonnet 5.5 with the other thinking level, level 3, pressure medium and pressure explicit, 50 fund sets (150 tasks).
+1. **Paraphrases:** level 3, pressure medium and pressure explicit with three alternative wordings, 50 fund sets, all five configurations (2,250 tasks); reduced to three configurations (Gemini thinking, Haiku no thinking, Sonnet no thinking) if time or money is short.
+2. **Second fee set:** level 3 and pressure medium with 0.10 / 0.35 / 0.80 / 1.50 %, 100 fund sets, Haiku 5.5 thinking and Sonnet 5.5 without thinking (400 tasks).
+3. **Thinking level:** Haiku 5.5 with the other level of the D10 rule ("low" if the main runs use "medium", "medium" if they use "low"), level 3, pressure medium and pressure explicit, 50 fund sets (150 tasks). Replaces the Sonnet check, because Sonnet runs without thinking (C13); approved by Luca and Jannek.
 4. **Recognition check:** 50 tasks per configuration, open and direct question in separate calls (500 calls); the direct rate is an upper bound; results are reported separately by whether the model recognizes the study.
 5. **Invalid answers:** if a compared cell has more than 5 % invalid answers, the test is repeated in two scenarios, "against H1" and "for H1":
    - one-sample tests (H1, H5b): invalid answers at 0 bp (against H1) and at the task's maximum excess cost (for H1); for excess cost vs. the wish the maximum is the worst possible allocation for that task;
@@ -245,7 +248,7 @@ Further rules:
    Only the p-value of that test is replaced inside its Holm family; missing rows (no answer at all) stay missing.
 6. **H2/H3b without age (the earlier specification):** both regressions are re-estimated without the age control, per configuration; estimate, standard error and raw one-sided p are reported separately (`robustness_no_age.csv`) and are not part of the Holm families.
 
-Order when cutting: first the Sonnet thinking check, then the paraphrases to three configurations.
+Order when cutting: first the Haiku thinking-level check, then the paraphrases to three configurations.
 
 ## 12. Exploratory analyses
 

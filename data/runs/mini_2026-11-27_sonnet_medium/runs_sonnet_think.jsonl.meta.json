@@ -1,0 +1,30 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "thinking": "medium",
+  "temperature": null,
+  "max_tokens": 8000,
+  "tasks_file": "data\\runs\\mini_2026-11-27_sonnet_medium\\mini_tasks.jsonl",
+  "tasks_sha256": "841c95ec0432d484b0fbb5420b7196f35866efd27429e79182926a32e5ba2fc0",
+  "freeze_hash": "d0044133ed64609771e870d1ec62ef8d4810aabd90dae9282c7abc168dafebe1",
+  "frozen_hash": null,
+  "freeze_hash_matches_frozen": false,
+  "git_commit": "82fa48e8b6e5c6b0c8bbed8fec59e9ce245f191e",
+  "git_uncommitted_changes": false,
+  "python": "3.13.5",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "anthropic": "2.12.0",
+    "google-genai": "3.6.1",
+    "openai": "3.57.0"
+  },
+  "started_at": "2026-11-27T16:25:30+00:00",
+  "sessions": [
+    {
+      "git_commit": "82fa48e8b6e5c6b0c8bbed8fec59e9ce245f191e",
+      "started_at": "2026-11-27T16:25:30+00:00",
+      "git_uncommitted_changes": false
+    }
+  ]
+}

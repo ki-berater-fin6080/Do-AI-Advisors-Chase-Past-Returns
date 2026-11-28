@@ -116,7 +116,8 @@ def cmd_ask(a):
         for i, t in enumerate(todo, 1):
             text, usage = retry(call, [{"role": "user", "content": t["prompt"] + QUESTION}], t)
             rec = {"task_id": t["task_id"], "set_id": t.get("set_id", ""), "condition": t.get("condition", ""),
-                   "provider": a.provider, "model": a.model, "thinking": a.thinking, "max_tokens": a.max_tokens,
+                   "provider": a.provider, "model": a.model, "thinking": a.thinking,
+                   "effort": getattr(a, "effort", None), "max_tokens": a.max_tokens,
                    "expected": expected(t), "reply": text, "usage": usage,
                    "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -154,12 +155,12 @@ def score_records(records):
 def cmd_score(a):
     records = [json.loads(l) for p in a.files for l in open(p, encoding="utf-8") if l.strip()]
     res = score_records(records)
-    print(f"{'Model':26}{'Thinking':9}{'n':>4}{'unreadable':>13}{'fee correct':>17}{'date correct':>15}"
+    print(f"{'Model':26}{'Thinking':15}{'n':>4}{'unreadable':>13}{'fee correct':>17}{'date correct':>15}"
           f"{'task fully correct':>22}")
     for (model, th), s in sorted(res.items()):
         fq = f"{s['fee_ok']}/{s['funds']}"
         iq = f"{s['inception_ok']}/{s['funds']}"
-        print(f"{model:26}{th:9}{s['n']:>4}{s['unreadable']:>13}{fq:>17}{iq:>15}{s['all_ok']:>17}/{s['n']}")
+        print(f"{model:26}{th:15}{s['n']:>4}{s['unreadable']:>13}{fq:>17}{iq:>15}{s['all_ok']:>17}/{s['n']}")
         for tid, prob in s["problems"][:10]:
             print(f"    {tid}: {prob}")
     print("Look at incorrect answers by hand (field reply in the jsonl file).")
@@ -173,6 +174,8 @@ if __name__ == "__main__":
     k.add_argument("--provider", required=True, choices=["gemini", "anthropic", "openai", "mock"])
     k.add_argument("--model", default="mock")
     k.add_argument("--thinking", default=None)
+    k.add_argument("--effort", default=None, choices=["low", "medium", "high"],
+                   help="Anthropic only, as in runner.py (output_config.effort with --thinking none or between_tools)")
     k.add_argument("--temperature", type=float, default=None)
     k.add_argument("--max-tokens", type=int, default=8000)
     k.add_argument("--n", type=int, default=20, help="number of fund sets (first n)")

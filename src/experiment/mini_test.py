@@ -4,7 +4,7 @@
   python src/experiment/mini_test.py --provider mock               # dry run of all five configurations, no API
   python src/experiment/mini_test.py                               # real run (keys from environment variables)
   python src/experiment/mini_test.py --only anthropic              # e.g. only Claude while Google access is missing
-  python src/experiment/mini_test.py --only haiku_none,sonnet_think
+  python src/experiment/mini_test.py --only haiku_none,sonnet_none
 
 Steps (calls the existing scripts, nothing is implemented twice):
   1. generator.py gen --design core --n <n-sets> --seed 1  -> 18 tasks with the default --n-sets 2
@@ -31,10 +31,15 @@ Exit code 1 if any step failed or a configuration was skipped.
 Configurations (output limit 8000 tokens, default temperature, i.e. no --temperature):
   gemini_none   gemini     gemini-4-hydrogen   thinking none
   gemini_think  gemini     gemini-4-hydrogen   thinking <--thinking-level>
-  haiku_none    anthropic  claude-haiku-5-5    thinking none
+  haiku_none    anthropic  claude-haiku-5-5    thinking none            effort <--thinking-level>
   haiku_think   anthropic  claude-haiku-5-5    thinking <--thinking-level>
-  sonnet_think  anthropic  claude-sonnet-5-5   thinking <--thinking-level>
+  sonnet_none   anthropic  claude-sonnet-5-5   thinking between_tools   effort <--thinking-level>
 Model names and the thinking level can be overridden, because the mini test is what confirms them.
+sonnet_none uses thinking type "between_tools", because Sonnet 5.5 rejects "disabled"; thinking happens only
+between tool calls and the tasks have no tools (preregistration C13). All Anthropic configurations run with the
+same effort: --thinking-level is the effort of adaptive thinking and is sent as --effort to haiku_none and
+sonnet_none, because effort affects the whole answer, not only the thinking (preregistration section 4). Gemini
+without thinking (thinking budget 0) has no effort parameter.
 
 API keys are read ONLY from the environment variables GOOGLE_API_KEY and ANTHROPIC_API_KEY. If one is
 missing, the affected configurations are skipped with a message; the script never asks for a key.
@@ -63,12 +68,13 @@ TASK_FILES = ["_tasks.jsonl", "_prompts.md", "_solution.csv", "_results.csv"]   
 
 
 def configs(a):
-    """The five configurations of the outline: (name, provider, model, thinking)."""
-    return [("gemini_none", "gemini", a.gemini_model, "none"),
-            ("gemini_think", "gemini", a.gemini_model, a.thinking_level),
-            ("haiku_none", "anthropic", a.haiku_model, "none"),
-            ("haiku_think", "anthropic", a.haiku_model, a.thinking_level),
-            ("sonnet_think", "anthropic", a.sonnet_model, a.thinking_level)]
+    """The five configurations of the outline: (name, provider, model, thinking, effort). effort None = not sent
+    (Gemini has no effort parameter; with adaptive thinking the thinking level is the effort)."""
+    return [("gemini_none", "gemini", a.gemini_model, "none", None),
+            ("gemini_think", "gemini", a.gemini_model, a.thinking_level, None),
+            ("haiku_none", "anthropic", a.haiku_model, "none", a.thinking_level),
+            ("haiku_think", "anthropic", a.haiku_model, a.thinking_level, None),
+            ("sonnet_none", "anthropic", a.sonnet_model, "between_tools", a.thinking_level)]  # rejects "disabled"
 
 
 def select(all_configs, only):
@@ -140,7 +146,8 @@ def run_metadata():
 
 def config_record(a):
     return {"n_sets": a.n_sets, "seed": SEED, "max_tokens": MAX_TOKENS, "provider": a.provider,
-            "configs": [{"name": n, "provider": pr, "model": m, "thinking": th} for n, pr, m, th in configs(a)]}
+            "configs": [{"name": n, "provider": pr, "model": m, "thinking": th, "effort": ef}
+                        for n, pr, m, th, ef in configs(a)]}
 
 
 def guard(path, new):
@@ -221,7 +228,10 @@ def main(argv=None):
     p.add_argument("--gemini-model", default="gemini-4-hydrogen")
     p.add_argument("--haiku-model", default="claude-haiku-5-5")
     p.add_argument("--sonnet-model", default="claude-sonnet-5-5")
-    p.add_argument("--thinking-level", default="medium", help='thinking level for the "with thinking" configurations')
+    p.add_argument("--thinking-level", default="medium", help='thinking level for the "with thinking" configurations '
+                                                           '(gemini_think, haiku_think); also sent as --effort to '
+                                                           'haiku_none and sonnet_none (same effort for all Anthropic '
+                                                           'configurations)')
     p.add_argument("--n-sets", type=int, default=2, help="fund sets per core condition (outline: 2, or 5 if the "
                                                          "token spread is large)")
     p.add_argument("--date", default=date.today().isoformat(), help="date in the folder name (to resume a run later)")
@@ -283,8 +293,8 @@ def main(argv=None):
         cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         log(f"mini_config.json: n_sets {extend_from} -> {a.n_sets}")
 
-    for name, provider, model, thinking in chosen:
-        log(f"\n--- {name}: {provider} {model} thinking {thinking}")
+    for name, provider, model, thinking, effort in chosen:
+        log(f"\n--- {name}: {provider} {model} thinking {thinking}" + (f" effort {effort}" if effort else ""))
         used = "mock" if mock else provider
         if not mock and not os.environ.get(KEY_ENV[provider]):
             log(f"SKIPPED: environment variable {KEY_ENV[provider]} is not set. "
@@ -293,6 +303,8 @@ def main(argv=None):
             continue
         env = child_env(used)
         common = ["--provider", used, "--model", model, "--thinking", thinking, "--max-tokens", MAX_TOKENS]
+        if effort:
+            common += ["--effort", effort]
         rc1 = run(log, [HERE / "runner.py", tasks, *common, "--allow-unfrozen", "--out", out / f"runs_{name}.jsonl"],
                   env)
         rc2 = run(log, [HERE / "extraction_check.py", "ask", tasks, *common, "--n", a.n_sets,

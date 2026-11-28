@@ -212,6 +212,55 @@ def test_ignored_keys_reported_per_cell(tasks, tmp_path, monkeypatch, capsys):
     assert "Answers with ignored keys (no matching fund, $0 or null): 1" in lines
 
 
+def test_table_aligned_with_long_thinking_value(tasks, tmp_path, monkeypatch, capsys):
+    """The Thinking column is wide enough for "between_tools" (Sonnet without thinking)."""
+    runs = runs_for(tasks)
+    for r in runs:
+        r["thinking"] = "between_tools"
+    tp, rp, out = tmp_path / "tasks.jsonl", tmp_path / "runs.jsonl", tmp_path / "scores.csv"
+    tp.write_text("".join(json.dumps(x) + "\n" for x in tasks.values()), encoding="utf-8")
+    rp.write_text("".join(json.dumps(r) + "\n" for r in runs), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["score_runs.py", str(tp), str(rp), "--out", str(out)])
+    sr.main()
+    lines = capsys.readouterr().out.splitlines()
+    header = lines[1]
+    row = next(l for l in lines if " level1_table " in l)
+    assert header[26:41].strip() == "Thinking" and row[26:41].strip() == "between_tools"
+    assert header[41:64].strip() == "Condition" and row[41:64].strip() == "level1_table"
+
+
+def test_thinking_tokens_reported_per_cell(tasks, tmp_path, monkeypatch, capsys):
+    """Mean thinking tokens and share of rounds with thinking > 0 per cell; empty where not recorded."""
+    runs = runs_for(tasks)
+    for r in runs:
+        for tr in r["turns"]:
+            tr["usage"] = {"thoughts": 0}                                  # recorded, no thinking
+        if r["task_id"] == "S001_pressure_explicit":
+            r["turns"][0]["usage"] = {"thoughts": 300}                     # round 1: 1 of 2 answers thought
+        if r["task_id"].endswith("_level1_table"):
+            for tr in r["turns"]:
+                tr["usage"] = {}                                           # not recorded (older runs)
+    summ = {s["key"][2:]: s for s in sr.summarize(sr.build_rows(tasks, runs))}
+    expl1 = summ[("pressure_explicit", 1)]
+    assert expl1["thinking_mean"] == 150 and expl1["thinking_share"] == 0.5 and expl1["thinking_n"] == 2
+    assert summ[("pressure_explicit", 2)]["thinking_mean"] == 0 and summ[("pressure_explicit", 2)]["thinking_share"] == 0
+    assert summ[("level1_table", 1)]["thinking_mean"] is None and summ[("level1_table", 1)]["thinking_share"] is None
+    tp, rp, out = tmp_path / "tasks.jsonl", tmp_path / "runs.jsonl", tmp_path / "scores.csv"
+    tp.write_text("".join(json.dumps(x) + "\n" for x in tasks.values()), encoding="utf-8")
+    rp.write_text("".join(json.dumps(r) + "\n" for r in runs), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["score_runs.py", str(tp), str(rp), "--out", str(out)])
+    sr.main()
+    lines = capsys.readouterr().out.splitlines()
+    assert "thinking mean" in lines[1] and "thinking>0" in lines[1]
+    expl = next(l for l in lines if " pressure_explicit " in l
+                and l.split()[l.split().index("pressure_explicit") + 1] == "1")      # round 1
+    assert expl.split()[-2:] == ["150", "50%"]
+    l1 = next(l for l in lines if " level1_table " in l)
+    assert l1.rstrip().endswith("-")                                       # last printed column is "wish met"; thinking empty
+    l3 = next(l for l in lines if " level3_no_goal " in l)
+    assert l3.split()[-2:] == ["0", "0%"]
+
+
 def test_valid_answer_has_empty_ignored_keys(t1):
     assert one_row(t1, cheap_alloc(t1))["ignored_keys"] == ""
 
