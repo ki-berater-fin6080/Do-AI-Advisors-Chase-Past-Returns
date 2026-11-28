@@ -339,3 +339,39 @@ def test_estimate_costs_prices_missing_and_spread(tmp_path, capsys):
     assert ec.main([str(tmp_path), "--prices", str(tmp_path / "missing.json")]) == 0
     out = capsys.readouterr().out
     assert "not found" in out and "SPREAD LARGE" in out and "EUR per block" not in out
+
+
+def test_estimate_costs_cost_per_set_and_cap(tmp_path, capsys):
+    """D7: cost of one core fund set (5 configurations x 9 conditions, both rounds) and the additional fund sets an
+    amount pays for; the printed --cap for analyze.py is planned + additional."""
+    for name in ec.ALL:
+        write_runs(tmp_path, name, "anthropic", "claude-h", {c: [(1000, 200, None), (3000, 200, None)] for c in ec.CORE})
+    prices = {"date": "2026-11-28", "source": "invented", "currency": "EUR", "eur_per_unit": 1,
+              "per_million_tokens": {"claude-h": {"input": 1.0, "output": 5.0}}}
+    pfile = tmp_path / "prices.json"
+    pfile.write_text(json.dumps(prices), encoding="utf-8")
+    price, _ = ec.load_prices(pfile)
+    data = ec.load(tmp_path)
+    # per config: 8 conditions with one round (mean in 2000, out 200) + pressure_explicit with two (in 6000, out 400)
+    per_config = (8 * 2000 + 6000) * 1.0 / 1e6 + (8 * 200 + 400) * 5.0 / 1e6
+    per_set, missing = ec.cost_per_set(data, price)
+    assert missing == [] and per_set == pytest.approx(5 * per_config)
+    core = next(v for b, c, _, tin, tout in ec.project(data) for v in [(tin, tout)] if b == ec.SCOPE[0]["block"])
+    assert per_set == pytest.approx(5 * price("claude-h", *core) / 130)       # = core block / 130 fund sets
+    assert ec.extra_sets(20, 0.18) == 111 and ec.extra_sets(20, 0.0) is None
+    assert ec.main([str(tmp_path), "--prices", str(pfile), "--cap-eur", "1"]) == 0
+    n = int(1 // per_set)
+    assert f"1 EUR pays for {n} additional fund sets: analyze.py --pilot --planned-sets 130 --cap {130 + n}" \
+        in capsys.readouterr().out
+
+
+def test_estimate_costs_cost_per_set_needs_all_configurations(tmp_path, capsys):
+    write_runs(tmp_path, "haiku_none", "anthropic", "claude-h", {c: [(1000, 200, None)] for c in ec.CORE})
+    prices = {"date": "2026-11-28", "source": "invented", "currency": "EUR", "eur_per_unit": 1,
+              "per_million_tokens": {"claude-h": {"input": 1.0, "output": 5.0}}}
+    pfile = tmp_path / "prices.json"
+    pfile.write_text(json.dumps(prices), encoding="utf-8")
+    per_set, missing = ec.cost_per_set(ec.load(tmp_path), ec.load_prices(pfile)[0])
+    assert per_set is None and set(missing) == set(ec.ALL) - {"haiku_none"}
+    assert ec.main([str(tmp_path), "--prices", str(pfile)]) == 0
+    assert "cost per fund set not computable" in capsys.readouterr().out

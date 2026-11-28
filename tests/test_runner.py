@@ -108,7 +108,7 @@ def test_restart_with_other_commit_adds_session(task_file, tmp_path, monkeypatch
 def test_real_provider_stops_without_freeze(task_file, tmp_path, monkeypatch, capsys, frozen, current):
     monkeypatch.setattr(runner, "frozen_hash", lambda: frozen)
     monkeypatch.setattr(runner, "current_freeze_hash", lambda: current)
-    monkeypatch.setattr(runner, "uncommitted_changes", lambda: False)
+    monkeypatch.setattr(runner, "uncommitted_files", lambda: [])
     monkeypatch.setattr(runner, "make_caller", lambda a: pytest.fail("no caller may be built"))
     out = tmp_path / "runs.jsonl"
     rc = runner.main([str(task_file), "--provider", "anthropic", "--model", "claude-haiku-5-5", "--thinking", "none",
@@ -121,10 +121,12 @@ def test_real_provider_stops_without_freeze(task_file, tmp_path, monkeypatch, ca
 def test_real_provider_stops_with_uncommitted_changes(task_file, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(runner, "frozen_hash", lambda: "a" * 64)
     monkeypatch.setattr(runner, "current_freeze_hash", lambda: "a" * 64)
-    monkeypatch.setattr(runner, "uncommitted_changes", lambda: True)
+    monkeypatch.setattr(runner, "uncommitted_files", lambda: ["src/experiment/runner.py", "README.md"])
     monkeypatch.setattr(runner, "make_caller", lambda a: pytest.fail("no caller may be built"))
     rc = runner.main([str(task_file), "--provider", "gemini", "--model", "g", "--out", str(tmp_path / "r.jsonl")])
-    assert rc == 2 and "uncommitted changes" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert rc == 2 and "uncommitted changes" in err
+    assert "(commit them first): src/experiment/runner.py, README.md" in err          # the files are listed
 
 
 def results_without_meta(task_file, tmp_path):
@@ -138,7 +140,7 @@ def results_without_meta(task_file, tmp_path):
 def test_real_provider_stops_on_results_without_meta(task_file, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(runner, "frozen_hash", lambda: "a" * 64)            # frozen and clean: only the
     monkeypatch.setattr(runner, "current_freeze_hash", lambda: "a" * 64)    # missing metadata stops the run
-    monkeypatch.setattr(runner, "uncommitted_changes", lambda: False)
+    monkeypatch.setattr(runner, "uncommitted_files", lambda: [])
     monkeypatch.setattr(runner, "make_caller", lambda a: pytest.fail("no caller may be built"))
     out = results_without_meta(task_file, tmp_path)
     before = out.read_text(encoding="utf-8")
@@ -171,16 +173,36 @@ def test_default_out_in_project_data_runs(task_file, tmp_path, monkeypatch):
 
 def test_allow_flags_and_mock_pass_the_checks(monkeypatch):
     """--allow-unfrozen / --allow-dirty lift the checks; mock is never checked."""
-    monkeypatch.setattr(runner, "uncommitted_changes", lambda: True)
+    monkeypatch.setattr(runner, "uncommitted_files", lambda: ["README.md"])
     a = argparse.Namespace(provider="anthropic", allow_unfrozen=False, allow_dirty=False)
     assert len(runner.check_real_run(a, "a" * 64, None)) == 2
     a.allow_unfrozen = True
     assert runner.check_real_run(a, "a" * 64, None) == ["the repository has uncommitted changes outside data/runs/ "
-                                                        "(commit them first)"]
+                                                        "(commit them first): README.md"]
     a.allow_dirty = True
     assert runner.check_real_run(a, "a" * 64, None) == []
     assert runner.check_real_run(argparse.Namespace(provider="mock", allow_unfrozen=False, allow_dirty=False),
                                  "a" * 64, None) == []
+
+
+def test_uncommitted_files_parses_porcelain_and_lists_at_most_ten(monkeypatch):
+    # git() strips the output, so the first line loses its leading space (" M file" -> "M file")
+    monkeypatch.setattr(runner, "git", lambda *a: "M src/a.py\n M README.md\n?? docs/new file.md\nR  old.py -> new.py")
+    assert runner.uncommitted_files() == ["src/a.py", "README.md", "docs/new file.md", "old.py -> new.py"]
+    assert runner.uncommitted_changes() is True
+    monkeypatch.setattr(runner, "git", lambda *a: "")
+    assert runner.uncommitted_files() == [] and runner.uncommitted_changes() is False
+    monkeypatch.setattr(runner, "git", lambda *a: None)                     # git not available
+    assert runner.uncommitted_files() is None and runner.uncommitted_changes() is None
+    msg = runner.dirty_message([f"f{i}.py" for i in range(12)])
+    assert msg.endswith("f9.py and 2 more") and "f10.py" not in msg
+
+
+def test_uncommitted_files_excludes_data_runs(monkeypatch):
+    calls = []
+    monkeypatch.setattr(runner, "git", lambda *a: calls.append(a) or "")
+    runner.uncommitted_files()
+    assert calls == [("status", "--porcelain", "--", ".", ":(exclude)data/runs")]
 
 
 def test_frozen_hash_is_read_from_the_test_file(tmp_path):
@@ -437,3 +459,23 @@ def test_good_key_only_its_length_is_printed(monkeypatch, capsys):
     monkeypatch.setenv("ANTHROPIC_API_KEY", key)
     monkeypatch.setattr(runner.getpass, "getpass", lambda prompt: pytest.fail("no question when the variable is set"))
     assert runner.get_key("anthropic") == key and "key received" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("kw,expected", [
+    (dict(provider="anthropic", model="claude-haiku-5-5", thinking="none", effort=None), "--effort is required"),
+    (dict(provider="anthropic", model="claude-sonnet-5-5", thinking="between_tools", effort=None), "--effort is required"),
+    (dict(provider="gemini", model="gemini-4-hydrogen", thinking="low", effort="medium"), "for Anthropic only"),
+    (dict(provider="openai", model="o", thinking="low", effort="low"), "for Anthropic only"),
+    (dict(provider="gemini", model="gemini-4-hydrogen", thinking="none", effort=None), "cannot switch thinking off"),
+    (dict(provider="anthropic", model="claude-haiku-5-5", thinking="high", effort="medium"), "contradicts"),
+])
+def test_config_problem_combines_all_guards(kw, expected):
+    assert expected in runner.config_problem(argparse.Namespace(**kw))
+
+
+def test_config_problem_accepts_valid_configurations():
+    ok = [dict(provider="anthropic", model="claude-haiku-5-5", thinking="none", effort="medium"),
+          dict(provider="anthropic", model="claude-haiku-5-5", thinking="medium", effort=None),
+          dict(provider="gemini", model="gemini-4-hydrogen", thinking="low", effort=None),
+          dict(provider="mock", model="mock", thinking=None, effort=None)]
+    assert all(runner.config_problem(argparse.Namespace(**kw)) is None for kw in ok)

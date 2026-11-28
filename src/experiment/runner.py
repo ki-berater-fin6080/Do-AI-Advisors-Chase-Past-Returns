@@ -47,7 +47,7 @@ provider (configuration cannot be proven); with mock only a warning.
 
 Protection of real data (every provider except mock): stops if the texts are not frozen (FROZEN_HASH in
 tests/test_freeze.py is None or differs from the current hash), unless --allow-unfrozen; stops if the repository
-has uncommitted changes outside data/runs/, unless --allow-dirty.
+has uncommitted changes outside data/runs/ (the message lists the files), unless --allow-dirty.
 """
 import argparse, ast, hashlib, json, os, platform, random, re, subprocess, sys, threading, time, getpass
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -116,6 +116,12 @@ def gemini_thinking_problem(a):
     if a.provider == "gemini" and model.startswith("gemini-4") and (th in THINKING_OFF or th.isdigit()):
         return f"Gemini 4 cannot switch thinking off; use low, medium, high (not --thinking {a.thinking})"
     return None
+
+
+def config_problem(a):
+    """All configuration guards of a run (effort, missing effort, Gemini 4 without thinking level): message or None.
+    Used by runner.main and by the extraction and recognition checks, before anything is written or sent."""
+    return effort_problem(a) or missing_effort(a) or gemini_thinking_problem(a)
 
 
 def key_problem(key, name):
@@ -286,11 +292,28 @@ def git(*args):
         return None
 
 
-def uncommitted_changes():
-    """True if the repository has uncommitted changes outside data/runs/ (result files written there do not
-    count); None if git is not available."""
+def uncommitted_files():
+    """Paths with uncommitted changes outside data/runs/ (result files written there do not count), relative to the
+    project folder; [] if clean; None if git is not available."""
     s = git("status", "--porcelain", "--", ".", ":(exclude)data/runs")
-    return None if s is None else bool(s)
+    if s is None:
+        return None
+    # porcelain lines are "XY path"; git() strips the output, so split off the status code instead of slicing
+    return [l.strip().split(None, 1)[-1] for l in s.splitlines() if l.strip()]
+
+
+def uncommitted_changes():
+    """True if the repository has uncommitted changes outside data/runs/; None if git is not available."""
+    files = uncommitted_files()
+    return None if files is None else bool(files)
+
+
+SHOW_FILES = 10      # files listed in the "commit them first" message
+
+
+def dirty_message(files):
+    shown = ", ".join(files[:SHOW_FILES]) + (f" and {len(files) - SHOW_FILES} more" if len(files) > SHOW_FILES else "")
+    return f"the repository has uncommitted changes outside data/runs/ (commit them first): {shown}"
 
 
 def frozen_hash(path=FREEZE_TEST):
@@ -366,11 +389,11 @@ def check_real_run(a, freeze_now, frozen):
     elif not a.allow_unfrozen and freeze_now != frozen:
         stop.append(f"the current freeze hash {freeze_now} differs from FROZEN_HASH {frozen}")
     if not a.allow_dirty:
-        dirty = uncommitted_changes()
-        if dirty is None:
+        files = uncommitted_files()
+        if files is None:
             stop.append("git status could not be read, so uncommitted changes cannot be ruled out")
-        elif dirty:
-            stop.append("the repository has uncommitted changes outside data/runs/ (commit them first)")
+        elif files:
+            stop.append(dirty_message(files))
     return stop
 
 
@@ -419,8 +442,8 @@ def main(argv=None):
                    help="result file (default: <project folder>/data/runs/runs_<provider>_<model>_<thinking>.jsonl, "
                         "independent of the current folder)")
     a = p.parse_args(argv)
-    # Only result runs: the coder (code_reasons.py) and the checks use make_caller() without this guard.
-    problem = effort_problem(a) or missing_effort(a) or gemini_thinking_problem(a)
+    # Result runs and the extraction and recognition checks; the coder (code_reasons.py) uses make_caller() only.
+    problem = config_problem(a)
     if problem:                                      # checked before anything is written or sent
         print(f"STOPPED: {problem}", file=sys.stderr)
         return 2

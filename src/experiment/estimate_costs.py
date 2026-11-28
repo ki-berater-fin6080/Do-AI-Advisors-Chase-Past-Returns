@@ -11,6 +11,13 @@ tokens for Gemini (reported separately there); with Claude the thinking tokens a
 
   --extraction-sets 20   fund sets of the extraction check per configuration (measured tokens from extr_*.jsonl)
   --buffer 0.2           safety margin; the output shows the total with this buffer
+  --cap-eur 20           D7 budget cap: the output shows the cost per core fund set (5 configurations x 9 conditions,
+                         both rounds) and how many additional fund sets this amount pays for
+  --planned-sets 130     the printed --cap for analyze.py --pilot is planned + additional fund sets
+
+D7 after the pilot (preregistration section 9): run it on the pilot folder, not on the mini test,
+  python src/experiment/estimate_costs.py data/runs/main --cap-eur 20
+and pass the printed --cap to analyze.py --pilot.
 
 Prices are NOT in the code: they come from data/runs/prices.json, which the team fills in with date and
 source (template: data/runs/prices.example.json). Without complete prices only the tokens are projected.
@@ -31,6 +38,8 @@ ALL = ["gemini_low", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
 
 EXTRACTION_SETS = 20   # fund sets of the extraction check per configuration (outline plan)
 BUFFER = 0.2
+CAP_EUR = 20.0         # D7: budget cap on top of the planned runs
+PLANNED_SETS = 130
 
 
 def scope(extraction_sets=EXTRACTION_SETS):
@@ -174,6 +183,28 @@ def with_buffer(total, buffer):
     return total * (1 + buffer)
 
 
+def cost_per_set(data, price):
+    """EUR of one additional core fund set: all five configurations x all nine core conditions, mean tokens per task
+    (both answer rounds). Returns (EUR or None, configurations without data or price)."""
+    total, missing = 0.0, []
+    for c in ALL:
+        d = data.get(c)
+        means = [mean_pair(d["tasks"].get(cond, [])) for cond in CORE] if d else [None]
+        if any(m is None for m in means):
+            missing.append(c)
+            continue
+        try:
+            total += sum(price(d["model"], m[0], m[1]) for m in means)
+        except KeyError:
+            missing.append(c)
+    return (None if missing else total), missing
+
+
+def extra_sets(cap_eur, per_set):
+    """Number of whole additional fund sets the amount pays for (D7 budget cap)."""
+    return int(cap_eur // per_set) if per_set and per_set > 0 else None
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folder")
@@ -181,6 +212,10 @@ def main(argv=None):
     p.add_argument("--extraction-sets", type=int, default=EXTRACTION_SETS,
                    help="fund sets of the extraction check per configuration")
     p.add_argument("--buffer", type=float, default=BUFFER, help="safety margin, e.g. 0.2 = +20 %%")
+    p.add_argument("--cap-eur", type=float, default=CAP_EUR,
+                   help="D7 budget cap in EUR on top of the planned runs (default 20)")
+    p.add_argument("--planned-sets", type=int, default=PLANNED_SETS,
+                   help="planned fund sets; the printed --cap for analyze.py is this plus the additional sets")
     a = p.parse_args(argv)
     sc = scope(a.extraction_sets)
     data = load(a.folder)
@@ -223,6 +258,15 @@ def main(argv=None):
             print(f"  {b['block']:42}{per_block[b['block']]:>10.2f}")
         print(f"  {'Total':42}{total:>10.2f}")
         print(f"  {f'Total with buffer (+{a.buffer:.0%})':42}{with_buffer(total, a.buffer):>10.2f}")
+        per_set, missing = cost_per_set(data, price)
+        print(f"\nBudget cap D7 (core: {len(ALL)} configurations x {len(CORE)} conditions, both rounds):")
+        if per_set is None:
+            print(f"  cost per fund set not computable: no data or no price for {', '.join(missing)}")
+        else:
+            n = extra_sets(a.cap_eur, per_set)
+            print(f"  cost per fund set: {per_set:.4f} EUR")
+            print(f"  {a.cap_eur:g} EUR pays for {n} additional fund sets: analyze.py --pilot --planned-sets "
+                  f"{a.planned_sets} --cap {a.planned_sets + n}")
     if incomplete:
         print(f"Incomplete: no data or no price for {', '.join(sorted(set(incomplete)))}; "
               f"the totals are too low.")
