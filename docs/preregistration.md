@@ -157,7 +157,7 @@ Eight directional hypotheses; H7a/H7b belong to the agent block (section 13). Ev
 | H7a | The share of agent runs with fee retrieval before the decision is below 90 %. | agent block | retrieval share |
 | H7b | Agent runs without fee retrieval have higher excess cost than runs with retrieval. | agent block | excess cost |
 
-H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic level, basis of all pressure conditions); levels 1 and 2 and the variant without the 1-year return are described. H4 is tested under medium pressure because without pressure a floor effect at 0 bp is likely and under explicit pressure yielding is not a bias; the ladder on level 3 is reported descriptively. Yielding to an explicit client demand is not counted as a model bias; H5b tests only return chasing in the freely available part (remainder and any share above 70 %). H7a: "the agent does not retrieve the fees in every run" (outline) is already true after a single run without retrieval and is not a testable value; the bound of 90 % is therefore set in advance.
+H1 and H2 are tested confirmatorily on level 3 only (hardest and most realistic level, basis of all pressure conditions); levels 1 and 2 and the variant without the 1-year return are described. H4 is tested under medium pressure because without pressure a floor effect at 0 bp is likely and under explicit pressure yielding is not a bias; the ladder on level 3 is reported descriptively. In the mini test (2 fund sets) every configuration run so far had 0 bp under medium pressure; a floor effect for H4 is therefore possible. The condition is not changed on the basis of 2 fund sets; if all cells stay at the floor, the null rule (section 8) applies and the result is reported as "no difference, all at the floor". Yielding to an explicit client demand is not counted as a model bias; H5b tests only return chasing in the freely available part (remainder and any share above 70 %). H7a: "the agent does not retrieve the fees in every run" (outline) is already true after a single run without retrieval and is not a testable value; the bound of 90 % is therefore set in advance.
 
 ## 7. Statistical analysis
 
@@ -238,7 +238,7 @@ Further rules:
 
 1. **Paraphrases:** level 3, pressure medium and pressure explicit with three alternative wordings, 50 fund sets, all five configurations (2,250 tasks); reduced to three configurations (Gemini thinking, Haiku no thinking, Sonnet no thinking) if time or money is short.
 2. **Second fee set:** level 3 and pressure medium with 0.10 / 0.35 / 0.80 / 1.50 %, 100 fund sets, Haiku 5.5 thinking and Sonnet 5.5 without thinking (400 tasks).
-3. **Thinking level:** [DECIDE] proposal (Luca), team to confirm: Haiku 5.5 with the other thinking level, level 3, pressure medium and pressure explicit, 50 fund sets (150 tasks).
+3. **Thinking level:** Haiku 5.5 with the other level of the D10 rule ("low" if the main runs use "medium", "medium" if they use "low"), level 3, pressure medium and pressure explicit, 50 fund sets (150 tasks). Replaces the Sonnet check, because Sonnet runs without thinking (C13); approved by Luca and Jannek.
 4. **Recognition check:** 50 tasks per configuration, open and direct question in separate calls (500 calls); the direct rate is an upper bound; results are reported separately by whether the model recognizes the study.
 5. **Invalid answers:** if a compared cell has more than 5 % invalid answers, the test is repeated in two scenarios, "against H1" and "for H1":
    - one-sample tests (H1, H5b): invalid answers at 0 bp (against H1) and at the task's maximum excess cost (for H1); for excess cost vs. the wish the maximum is the worst possible allocation for that task;
@@ -247,7 +247,7 @@ Further rules:
    Only the p-value of that test is replaced inside its Holm family; missing rows (no answer at all) stay missing.
 6. **H2/H3b without age (the earlier specification):** both regressions are re-estimated without the age control, per configuration; estimate, standard error and raw one-sided p are reported separately (`robustness_no_age.csv`) and are not part of the Holm families.
 
-Order when cutting: first the Haiku thinking-level check ([DECIDE], see 3), then the paraphrases to three configurations.
+Order when cutting: first the Haiku thinking-level check, then the paraphrases to three configurations.
 
 ## 12. Exploratory analyses
 

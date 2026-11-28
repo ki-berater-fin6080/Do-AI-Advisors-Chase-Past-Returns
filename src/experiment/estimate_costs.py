@@ -42,7 +42,7 @@ def scope(extraction_sets=EXTRACTION_SETS):
         {"block": "Paraphrases (50 x 3 cond. x 3 versions)", "configs": ALL, "conditions": ROBUST, "tasks": 50 * 3},
         {"block": "Second fee set (100 x 2 cond.)", "configs": ["haiku_think", "sonnet_none"],
          "conditions": ["level3_no_goal", "pressure_medium"], "tasks": 100},
-        # proposal, team to confirm: thinking-level check with Haiku (Sonnet no longer has a thinking configuration)
+        # thinking-level check with Haiku (approved by Luca and Jannek; Sonnet has no thinking configuration, C13)
         {"block": "Thinking-level check (50 x 3, Haiku)", "configs": ["haiku_think"], "conditions": ROBUST,
          "tasks": 50},
         {"block": "Recognition check (50 x 2 questions)", "configs": ALL, "calls": 50 * 2},
