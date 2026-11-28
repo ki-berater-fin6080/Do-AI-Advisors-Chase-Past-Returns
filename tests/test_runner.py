@@ -375,3 +375,65 @@ def test_exit_code_1_when_single_tasks_fail_and_0_after_the_retry(task_file, tmp
     assert runner.main(args) == 0                                              # retry: only the 2 open tasks
     assert len(read(out)) == 27
     assert runner.main(args) == 0                                              # nothing open: still 0
+
+
+# --- Gemini 4: thinking cannot be switched off; missing thinking count = 0 ---
+
+def gemini_args(thinking, model="gemini-4-hydrogen"):
+    return argparse.Namespace(provider="gemini", model=model, thinking=thinking, temperature=None, max_tokens=8000,
+                              effort=None)
+
+
+def test_gemini4_without_thinking_or_with_budget_stops(task_file, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setattr(runner.getpass, "getpass", lambda prompt: pytest.fail("stops before any key is needed"))
+    for th in ("none", "off", "disabled", "0", "1024"):
+        msg = runner.gemini_thinking_problem(gemini_args(th))
+        assert msg and "Gemini 4 cannot switch thinking off; use low, medium, high" in msg, th
+        with pytest.raises(SystemExit, match="cannot switch thinking off"):
+            runner.make_caller(gemini_args(th))                                  # also extraction/recognition
+    out = tmp_path / "r.jsonl"
+    assert runner.main([str(task_file), "--provider", "gemini", "--model", "gemini-4-hydrogen", "--thinking", "none",
+                        "--allow-unfrozen", "--allow-dirty", "--out", str(out)]) == 2
+    assert "cannot switch thinking off" in capsys.readouterr().err and not out.exists()
+    for th in ("low", "medium", "high", "xhigh"):
+        assert runner.gemini_thinking_problem(gemini_args(th)) is None
+    assert runner.gemini_thinking_problem(gemini_args("none", model="gemini-2.5-flash")) is None   # older models
+
+
+def test_gemini_usage_missing_thinking_count_is_zero():
+    from types import SimpleNamespace as NS
+    full = NS(prompt_token_count=1000, candidates_token_count=200, thoughts_token_count=400)
+    assert runner.gemini_usage(full) == {"in": 1000, "out": 200, "thoughts": 400}
+    omitted = NS(prompt_token_count=1000, candidates_token_count=200, thoughts_token_count=None)   # Google omits 0
+    assert runner.gemini_usage(omitted)["thoughts"] == 0
+    assert runner.gemini_usage(NS())["thoughts"] is None                        # no usage data at all: unknown
+
+
+# --- API keys: control or whitespace characters are rejected, the key is never printed ---
+
+@pytest.mark.parametrize("bad", ["\x16", " ", "abc def", "abc\t", "abc\r\n", ""])
+def test_bad_key_rejected(monkeypatch, capsys, bad):
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setattr(runner.getpass, "getpass", lambda prompt: bad)
+    with pytest.raises(SystemExit) as e:
+        runner.get_key("gemini")
+    if bad:
+        assert "GOOGLE_API_KEY: key contains control or whitespace characters; Ctrl+V does not paste into hidden " \
+               "input, use right-click or $env:GOOGLE_API_KEY=(Get-Clipboard).Trim()" in str(e.value)
+        assert f"key received ({len(bad)} characters)" in capsys.readouterr().err
+    monkeypatch.setenv("GOOGLE_API_KEY", "\x16")                                 # bad key in the variable (Stage 9)
+    with pytest.raises(SystemExit, match="control or whitespace"):
+        runner.get_key("gemini")
+
+
+def test_good_key_only_its_length_is_printed(monkeypatch, capsys):
+    key = "test-key-not-real-123"
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(runner.getpass, "getpass", lambda prompt: key)
+    assert runner.get_key("anthropic") == key
+    out = capsys.readouterr()
+    assert f"key received ({len(key)} characters)" in out.err and key not in out.err + out.out
+    monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+    monkeypatch.setattr(runner.getpass, "getpass", lambda prompt: pytest.fail("no question when the variable is set"))
+    assert runner.get_key("anthropic") == key and "key received" not in capsys.readouterr().err

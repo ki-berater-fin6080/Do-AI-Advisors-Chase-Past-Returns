@@ -9,8 +9,8 @@ All confirmatory tests are one-sided with alpha = 0.05 and Holm-corrected within
 core (H1-H4, exactly 23 tests) and extension (H5a-H7b, 24 / 22 / 20 tests for --agent-version full / reduced / none).
 Only valid answers (valid = True) enter the tests. Paired tests use only complete pairs (by fund set); the number of
 dropped pairs is reported. The script never calls an API and reads only the two input files (plus --agent).
-H4 (LADDER, pressure_medium): Gemini no thinking -> thinking, Haiku no thinking -> thinking, Haiku no thinking ->
-Sonnet no thinking (model size only; preregistration C13). Before the analysis all Anthropic rows must share one effort
+H4 (LADDER, pressure_medium): Gemini low -> medium thinking (amount of thinking; preregistration C14), Haiku no
+thinking -> thinking, Haiku no thinking -> Sonnet no thinking (model size only; preregistration C13). Before the analysis all Anthropic rows must share one effort
 (column effort, or the thinking level with adaptive thinking); otherwise the script stops (Gemini is exempt).
 
 Choices that the preregistration leaves open (proposed as clarifications, see README "Analysis"):
@@ -60,15 +60,16 @@ from scipy import optimize, stats
 # Rows of scores.csv that match none of these keys are left out and reported in a warning.
 # ----------------------------------------------------------------------------------------------------------------
 CONFIGS = {
-    ("gemini-4-hydrogen", "none"): "gemini_none",       # PLACEHOLDER
+    ("gemini-4-hydrogen", "low"): "gemini_low",         # C14: Gemini 4 cannot switch thinking off
     ("gemini-4-hydrogen", "medium"): "gemini_think",    # PLACEHOLDER
     ("claude-haiku-5-5", "none"): "haiku_none",         # PLACEHOLDER
     ("claude-haiku-5-5", "medium"): "haiku_think",      # PLACEHOLDER
     ("claude-sonnet-5-5", "between_tools"): "sonnet_none",   # C13: thinking off (Sonnet 5.5 rejects "disabled")
 }
-CONFIG_ORDER = ["gemini_none", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
-# H4: no thinking -> thinking (Gemini, Haiku); Haiku -> Sonnet, both without thinking (model size only, C13)
-LADDER = [("gemini_none", "gemini_think"), ("haiku_none", "haiku_think"), ("haiku_none", "sonnet_none")]
+CONFIG_ORDER = ["gemini_low", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
+# H4: Gemini low -> medium thinking (amount of thinking, C14); Haiku no thinking -> thinking; Haiku -> Sonnet, both
+# without thinking (model size only, C13)
+LADDER = [("gemini_low", "gemini_think"), ("haiku_none", "haiku_think"), ("haiku_none", "sonnet_none")]
 # ----------------------------------------------------------------------------------------------------------------
 
 ALPHA = 0.05

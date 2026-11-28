@@ -212,6 +212,27 @@ def test_ignored_keys_reported_per_cell(tasks, tmp_path, monkeypatch, capsys):
     assert "Answers with ignored keys (no matching fund, $0 or null): 1" in lines
 
 
+def test_gemini_missing_thinking_count_counts_as_zero(tasks):
+    """Google omits fields that are 0: thoughts null with usage data counts as 0 for Gemini, not for Claude."""
+    runs = runs_for(tasks)
+    for r in runs:
+        r["provider"] = "gemini"
+        for tr in r["turns"]:
+            tr["usage"] = {"in": 900, "out": 200, "thoughts": None}
+    rows = sr.build_rows(tasks, runs)
+    assert {x["tokens_thoughts"] for x in rows} == {0}
+    summ = {s["key"][2:]: s for s in sr.summarize(rows)}
+    assert summ[("pressure_explicit", 2)]["thinking_mean"] == 0 and summ[("pressure_explicit", 2)]["thinking_share"] == 0
+    for r in runs:
+        r["provider"], r["model"] = "anthropic", "claude-haiku-5-5"
+    assert {x["tokens_thoughts"] for x in sr.build_rows(tasks, runs)} == {None}      # Claude: stays unknown
+    for r in runs:
+        r["provider"], r["model"] = "gemini", "gemini-4-hydrogen"
+        for tr in r["turns"]:
+            tr["usage"] = {}
+    assert {x["tokens_thoughts"] for x in sr.build_rows(tasks, runs)} == {None}      # no usage data at all
+
+
 def test_effort_column_from_the_result_line(tasks, tmp_path, monkeypatch):
     """scores.csv takes effort from each result line; empty for older runs without the field."""
     runs = runs_for(tasks)

@@ -67,8 +67,8 @@ python src/experiment/freeze.py --markdown   # all texts verbatim
 
 ## Mini test
 
-Two fund sets per core condition (18 tasks) in the five configurations of the outline (Gemini without and
-with thinking, Haiku without and with thinking, Sonnet without thinking), output limit 8000 tokens, default
+Two fund sets per core condition (18 tasks) in the five configurations of the outline (Gemini low and
+medium thinking, Haiku without and with thinking, Sonnet without thinking), output limit 8000 tokens, default
 temperature, plus the extraction check on the same two fund sets. Output: `data/runs/mini_<date>/`
 (tasks, runs, `scores.csv`, extraction files, `log.txt`).
 

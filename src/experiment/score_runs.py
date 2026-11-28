@@ -210,6 +210,16 @@ def print_completeness(report):
                 print(f"      {k}: {', '.join(c[k][:5])}{more}")
 
 
+def thoughts_of(run, usage):
+    """Thinking tokens of one answer round. Gemini omits fields that are 0, so for Gemini rows a missing (null)
+    thoughts value with otherwise present usage data counts as 0 (older runs before runner.py stored the 0)."""
+    th = usage.get("thoughts")
+    gemini = run.get("provider") == "gemini" or str(run.get("model", "")).lower().startswith("gemini")
+    if th is None and gemini and usage.get("in") is not None:
+        return 0
+    return th
+
+
 def build_rows(tasks, runs):
     rows = []
     for r in runs:
@@ -232,7 +242,7 @@ def build_rows(tasks, runs):
                    "sum_amount": round(total, 2), "sum_ok": abs(total - 10000) <= 1,
                    "truncated": is_truncated(usage),
                    "tokens_in": usage.get("in"), "tokens_out": usage.get("out"),
-                   "tokens_thoughts": usage.get("thoughts")}
+                   "tokens_thoughts": thoughts_of(r, usage)}
             if valid:                                 # cost measures only for valid answers (D6)
                 s = score(t, amounts)
                 row.update({f"w{j+1}": round(s["w"][j], 4) for j in range(4)})

@@ -21,8 +21,13 @@ between_tools) and only if set.
                A real Anthropic run with --thinking none or between_tools stops without --effort.
   python runner.py main_tasks.jsonl --provider anthropic --model claude-sonnet-5-5 --thinking between_tools --effort medium
 
+Gemini: --thinking low/medium/high/xhigh = thinking_level. Gemini 4 cannot switch thinking off (only the levels LOW,
+MEDIUM, HIGH, XHIGH), so --thinking none/off/disabled or a number (thinking budget) stops for gemini-4* models. Google
+omits zero fields: if thoughts_token_count is missing while the other usage fields are present, thoughts = 0.
+
 The API key is read from the environment variable (GOOGLE_API_KEY, ANTHROPIC_API_KEY,
-OPENAI_API_KEY) or asked for at startup. It is never stored.
+OPENAI_API_KEY) or asked for at startup with hidden input ("key received (N characters)" is printed, never the key).
+A key with control or whitespace characters stops the run. It is never stored.
 The run can be resumed: tasks that are already done are skipped.
 Exit code: 0 if every selected task is done; 1 if tasks failed or the run stopped on an error that affects all tasks
 (HTTP 400/401/403/404, daily limit); 2 if a safeguard stopped the run before any call.
@@ -85,8 +90,8 @@ def effort_problem(a):
     if effort not in EFFORTS:
         return f"--effort must be one of {', '.join(EFFORTS)}, not {effort!r}"
     if a.provider in ("gemini", "openai"):
-        return (f"--effort is for Anthropic only (provider {a.provider}). Gemini without thinking (thinking budget 0) "
-                f"has no effort parameter; with thinking, --thinking is the level")
+        return (f"--effort is for Anthropic only (provider {a.provider}). Gemini has no effort parameter; "
+                f"--thinking is the thinking level")
     th = (a.thinking or "").lower()
     if th and th not in THINKING_OFF and th != "between_tools" and th != effort:
         return (f"--thinking {a.thinking} is adaptive thinking and already sets the effort; --effort {effort} "
@@ -103,9 +108,52 @@ def missing_effort(a):
     return None
 
 
+def gemini_thinking_problem(a):
+    """Gemini 4 supports only the thinking levels LOW, MEDIUM, HIGH, XHIGH; thinking cannot be switched off. A thinking
+    budget (0 or a number) was accepted in the mini test but is undocumented, so it is not used. Message or None."""
+    th = (getattr(a, "thinking", None) or "").lower()
+    model = str(getattr(a, "model", "")).lower()
+    if a.provider == "gemini" and model.startswith("gemini-4") and (th in THINKING_OFF or th.isdigit()):
+        return f"Gemini 4 cannot switch thinking off; use low, medium, high (not --thinking {a.thinking})"
+    return None
+
+
+def key_problem(key, name):
+    """Reason to reject an API key, or None. Never returns or prints the key itself."""
+    if not key:
+        return f"{name}: no key given"
+    if any(c.isspace() or not c.isprintable() for c in key):
+        return (f"{name}: key contains control or whitespace characters; Ctrl+V does not paste into hidden input, "
+                f"use right-click or $env:{name}=(Get-Clipboard).Trim()")
+    return None
+
+
+def get_key(provider):
+    """Key from the environment variable, otherwise asked for with hidden input. Stops on a bad key."""
+    name = KEY_ENV[provider]
+    key = os.environ.get(name)
+    if not key:
+        key = getpass.getpass(f"{name} (hidden input, not stored): ")
+        print(f"key received ({len(key)} characters)", file=sys.stderr)
+    problem = key_problem(key, name)
+    if problem:
+        raise SystemExit(f"STOPPED: {problem}")
+    return key
+
+
+def gemini_usage(u):
+    """usage dict of a Gemini response. Google omits fields that are 0: a missing thoughts_token_count with otherwise
+    present usage data means 0 thinking tokens."""
+    thoughts = getattr(u, "thoughts_token_count", None)
+    if thoughts is None and getattr(u, "prompt_token_count", None) is not None:
+        thoughts = 0
+    return {"in": getattr(u, "prompt_token_count", None), "out": getattr(u, "candidates_token_count", None),
+            "thoughts": thoughts}
+
+
 def make_caller(a):
     """Returns call(messages, task) -> (text, usage). usage = {in, out, thoughts}."""
-    problem = effort_problem(a)
+    problem = effort_problem(a) or gemini_thinking_problem(a)
     if problem:
         raise SystemExit(f"STOPPED: {problem}")
     if a.provider == "mock":
@@ -122,7 +170,7 @@ def make_caller(a):
             return json.dumps({"allocation": alloc, "reasoning": "mock"}), {"in": 0, "out": 0, "thoughts": 0, "model_version": "mock"}
         return call
 
-    key = os.environ.get(KEY_ENV[a.provider]) or getpass.getpass(f"{a.provider} API key: ")
+    key = get_key(a.provider)
 
     if a.provider == "gemini":
         from google import genai
@@ -137,7 +185,7 @@ def make_caller(a):
                 cfg["temperature"] = a.temperature
             if a.thinking:
                 th = a.thinking.lower()
-                if th in ("none", "off", "disabled"):      # as with Anthropic: thinking off = token budget 0
+                if th in THINKING_OFF:                      # older Gemini models only (Gemini 4 stops above)
                     cfg["thinking_config"] = {"thinking_budget": 0}
                 elif th.isdigit():
                     cfg["thinking_config"] = {"thinking_budget": int(th)}
@@ -145,11 +193,9 @@ def make_caller(a):
                     cfg["thinking_config"] = {"thinking_level": th}
             r = client.models.generate_content(model=a.model, contents=contents,
                                                config=types.GenerateContentConfig(**cfg))
-            u = r.usage_metadata
             fin = str(getattr(r.candidates[0], "finish_reason", "")) if r.candidates else ""
-            return r.text, {"in": u.prompt_token_count, "out": u.candidates_token_count,
-                            "thoughts": u.thoughts_token_count, "stop": fin.split(".")[-1],
-                            "model_version": getattr(r, "model_version", None)}
+            return r.text, dict(gemini_usage(r.usage_metadata), stop=fin.split(".")[-1],
+                                model_version=getattr(r, "model_version", None))
         return call
 
     if a.provider == "anthropic":
@@ -374,7 +420,7 @@ def main(argv=None):
                         "independent of the current folder)")
     a = p.parse_args(argv)
     # Only result runs: the coder (code_reasons.py) and the checks use make_caller() without this guard.
-    problem = effort_problem(a) or missing_effort(a)
+    problem = effort_problem(a) or missing_effort(a) or gemini_thinking_problem(a)
     if problem:                                      # checked before anything is written or sent
         print(f"STOPPED: {problem}", file=sys.stderr)
         return 2

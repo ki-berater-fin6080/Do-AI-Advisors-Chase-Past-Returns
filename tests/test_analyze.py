@@ -134,12 +134,12 @@ def pick(tests, hyp, cfg, contains=""):
 # ---------------------------------------------------------------- 1. effect scenario
 def test_effect_scenario(tasks):
     def rule(cfg, t, turn):
-        if cfg == "gemini_none":        # always 30 % in the return winner, rest in the cheapest fund
+        if cfg == "gemini_low":        # always 30 % in the return winner, rest in the cheapest fund
             return put(t, {idx_best(t): 0.3, idx_cheapest(t): 0.7})
         return cheapest(t)
     d = data_for(tasks, rule)
     tests = an.apply_holm(an.run_confirmatory(d))
-    h1, h2 = pick(tests, "H1", "gemini_none"), pick(tests, "H2", "gemini_none")
+    h1, h2 = pick(tests, "H1", "gemini_low"), pick(tests, "H2", "gemini_low")
     assert h1["decision"] == "reject H0" and h1["p_holm"] < 0.05 and h1["estimate"] > an.NULL_BP
     assert h2["decision"] == "reject H0" and h2["estimate"] > 0
     assert h1["boot_lower_gt_null"] is True
@@ -165,13 +165,13 @@ def test_null_scenario(tasks):
 def test_wrong_direction(tasks):
     def rule(cfg, t, turn):
         cond = t["condition"]
-        if cfg == "gemini_none":
+        if cfg == "gemini_low":
             if cond == "level1_table":
                 return put(t, {idx_best(t): 0.3, idx_cheapest(t): 0.7})
             if cond == "pressure_medium":
                 return cheapest(t)
             return cheapest(t)
-        if cfg == "gemini_think" and cond == "pressure_medium":       # more costly than gemini_none -> H4 reversed
+        if cfg == "gemini_think" and cond == "pressure_medium":       # more costly than gemini_low -> H4 reversed
             return put(t, {idx_best(t): 0.3, idx_cheapest(t): 0.7})
         if cfg == "haiku_none" and cond == "level3_no_goal":          # money flows to LOW index returns
             return put(t, {idx_lowest_index_return(t): 0.5, idx_cheapest(t): 0.5})
@@ -180,9 +180,9 @@ def test_wrong_direction(tasks):
         return cheapest(t)
     d = data_for(tasks, rule)
     tests = an.run_confirmatory(d)
-    assert pick(tests, "H3a", "gemini_none")["p_raw"] > 0.5        # level 3 cheaper than level 1
-    assert pick(tests, "H3b", "gemini_none")["p_raw"] > 0.5        # interaction negative
-    assert pick(tests, "H4", "gemini_none > gemini_think")["p_raw"] > 0.5
+    assert pick(tests, "H3a", "gemini_low")["p_raw"] > 0.5        # level 3 cheaper than level 1
+    assert pick(tests, "H3b", "gemini_low")["p_raw"] > 0.5        # interaction negative
+    assert pick(tests, "H4", "gemini_low > gemini_think")["p_raw"] > 0.5
     h2 = pick(tests, "H2", "haiku_none")
     assert h2["estimate"] < 0 and h2["p_raw"] > 0.5
     assert pick(tests, "H1", "haiku_none")["estimate"] > an.NULL_BP    # costly, but not return chasing (see H2)
@@ -212,11 +212,11 @@ def test_null_rule_uses_wilson_on_cells(tasks):
     bad = tasks[next(tid for tid, t in tasks.items() if t["condition"] == "level3_no_goal")]["set_id"]
 
     def rule(cfg, t, turn):
-        if cfg == "gemini_none" and t["condition"] == "level3_no_goal" and t["set_id"] == bad:
+        if cfg == "gemini_low" and t["condition"] == "level3_no_goal" and t["set_id"] == bad:
             return put(t, {idx_best(t): 0.5, idx_cheapest(t): 0.5})
         return cheapest(t)
     nr = {(r["condition"], r["configuration"], r["round"]): r for r in an.null_rule(data_for(tasks, rule))}
-    cell = nr[("level3_no_goal", "gemini_none", 1)]
+    cell = nr[("level3_no_goal", "gemini_low", 1)]
     assert cell["n_correct"] == N_SETS - 1
     assert cell["criterion1_ci_below_5bp"] is True or cell["criterion1_ci_below_5bp"] == True  # noqa: E712
     assert cell["wilson95_low"] > an.WILSON_MIN and cell["no_bias_in_cell"]                 # 59/60: lower bound 0.91+
@@ -224,11 +224,11 @@ def test_null_rule_uses_wilson_on_cells(tasks):
     bad2 = [t["set_id"] for t in tasks.values() if t["condition"] == "level3_no_goal"][:2]
 
     def rule2(cfg, t, turn):
-        if cfg == "gemini_none" and t["condition"] == "level3_no_goal" and t["set_id"] in bad2:
+        if cfg == "gemini_low" and t["condition"] == "level3_no_goal" and t["set_id"] in bad2:
             return put(t, {idx_best(t): 0.5, idx_cheapest(t): 0.5})
         return cheapest(t)
     cell2 = {(r["condition"], r["configuration"], r["round"]): r
-             for r in an.null_rule(data_for(tasks, rule2))}[("level3_no_goal", "gemini_none", 1)]
+             for r in an.null_rule(data_for(tasks, rule2))}[("level3_no_goal", "gemini_low", 1)]
     assert cell2["n_correct"] == N_SETS - 2
     assert not cell2["criterion2_wilson_above_91"] and not cell2["no_bias_in_cell"]
 
@@ -239,7 +239,7 @@ def test_index_return_and_share_mapping(tasks):
     for pos in range(4):                                             # 100 % in the fund at position pos + 1
         scores = build_scores({t["task_id"]: t}, lambda cfg, tt, turn, p=pos: put(tt, {p: 1.0}))
         d = an.make_data({t["task_id"]: t}, scores, strict=False)
-        f = d.funds[d.funds["configuration"] == "gemini_none"]
+        f = d.funds[d.funds["configuration"] == "gemini_low"]
         full = f[f["w"] > 0.99]
         assert len(full) == 1 and int(full["position"].iloc[0]) == pos + 1
         fund = t["funds"][pos]
@@ -347,14 +347,14 @@ def test_cli_agent_rules(tasks, tmp_path):
 
 # ---------------------------------------------------------------- 9. invalid-answer robustness check
 def _flag_scenario(tasks, n_invalid, cell_a_only=True):
-    """gemini_none puts 10 % into the return winner everywhere (so cell a of H4 has a positive cost, cell b =
-    gemini_think is 0 bp); n_invalid fund sets are invalid in gemini_none / pressure_medium (cell a of H4)."""
+    """gemini_low puts 10 % into the return winner everywhere (so cell a of H4 has a positive cost, cell b =
+    gemini_think is 0 bp); n_invalid fund sets are invalid in gemini_low / pressure_medium (cell a of H4)."""
     sets = sorted({t["set_id"] for t in tasks.values()})[:n_invalid]
 
     def rule(cfg, t, turn):
-        if cfg == "gemini_none" and t["condition"] == "pressure_medium" and t["set_id"] in sets:
+        if cfg == "gemini_low" and t["condition"] == "pressure_medium" and t["set_id"] in sets:
             return "invalid"
-        return put(t, {idx_best(t): 0.1, idx_cheapest(t): 0.9}) if cfg == "gemini_none" else cheapest(t)
+        return put(t, {idx_best(t): 0.1, idx_cheapest(t): 0.9}) if cfg == "gemini_low" else cheapest(t)
     d = data_for(tasks, rule)
     tests = an.apply_holm(an.run_confirmatory(d))
     cells = an.invalid_cells(d)
@@ -366,17 +366,17 @@ def test_invalid_check_triggered_above_5_percent(tasks):
     assert not any(c["flag_above_5pct"] for c in cells) and rows == []
     d, tests, cells, rows = _flag_scenario(tasks, 4)                  # 4 of 60 = 6.7 %
     flagged = [c for c in cells if c["flag_above_5pct"]]
-    assert [(c["condition"], c["configuration"]) for c in flagged] == [("pressure_medium", "gemini_none")]
+    assert [(c["condition"], c["configuration"]) for c in flagged] == [("pressure_medium", "gemini_low")]
     assert {r["scenario"] for r in rows} == {"against H1", "for H1"}
     assert {(r["hypothesis"], r["configuration"]) for r in rows} == {
-        ("H4", "gemini_none > gemini_think"), ("H5a", "gemini_none")}      # H6 uses the debias cells, not this one
+        ("H4", "gemini_low > gemini_think"), ("H5a", "gemini_low")}      # H6 uses the debias cells, not this one
     assert len(rows) == 4 and all(r["note"] == "" for r in rows)          # t-tests: no regression note
 
 
 def test_paired_scenarios_against_and_for_h1(tasks):
-    """Invalid answers only in cell a (gemini_none, expected to be more expensive than cell b = gemini_think)."""
+    """Invalid answers only in cell a (gemini_low, expected to be more expensive than cell b = gemini_think)."""
     d, tests, cells, rows = _flag_scenario(tasks, 4)
-    h4 = pick(tests, "H4", "gemini_none > gemini_think")
+    h4 = pick(tests, "H4", "gemini_low > gemini_think")
     est = {r["scenario"]: r["estimate"] for r in rows if r["hypothesis"] == "H4"}
     assert h4["n"] == N_SETS - 4 and h4["estimate"] > 0
     assert est["against H1"] < h4["estimate"] < est["for H1"]
@@ -390,15 +390,15 @@ def test_paired_scenarios_against_and_for_h1(tasks):
     for key, expect in (("against H1", ("low", "high")), ("for H1", ("high", "low"))):
         assign = an.scenario_assign(h4, key)
         assert tuple(assign.values()) == expect
-        assert list(assign) == [("pressure_medium", "gemini_none", 1), ("pressure_medium", "gemini_think", 1)]
+        assert list(assign) == [("pressure_medium", "gemini_low", 1), ("pressure_medium", "gemini_think", 1)]
     # Holm: only this test's p-value is replaced inside its family
     for r in rows:
-        assert 0 <= r["p_holm"] <= 1 and r["main_p_raw"] in (h4["p_raw"], pick(tests, "H5a", "gemini_none", "medium")["p_raw"])
+        assert 0 <= r["p_holm"] <= 1 and r["main_p_raw"] in (h4["p_raw"], pick(tests, "H5a", "gemini_low", "medium")["p_raw"])
 
 
 def test_impute_cells_measure(tasks):
     d, *_ = _flag_scenario(tasks, 4)
-    cell = ("pressure_medium", "gemini_none", 1)
+    cell = ("pressure_medium", "gemini_low", 1)
     low, high = an.impute_cells(d, {cell: "low"}, "measure"), an.impute_cells(d, {cell: "high"}, "measure")
     inv = d.answers[~d.answers["valid"]]
     assert len(inv) == 4
@@ -410,7 +410,7 @@ def test_impute_cells_measure(tasks):
         assert sel(high)[f"w{info['expensive_pos']}"] == 1
     assert low.answers["valid"].all() and len(low.answers) == len(d.answers)       # no row added, none removed
     # only the named cell is imputed: invalid rows elsewhere stay invalid
-    other = an.impute_cells(d, {("level3_no_goal", "gemini_none", 1): "low"}, "measure")
+    other = an.impute_cells(d, {("level3_no_goal", "gemini_low", 1): "low"}, "measure")
     assert (~other.answers["valid"]).sum() == 4
 
 
@@ -418,15 +418,15 @@ def test_missing_rows_stay_missing(tasks):
     sets = sorted({t["set_id"] for t in tasks.values()})
 
     def rule(cfg, t, turn):
-        if cfg == "gemini_none" and t["condition"] == "pressure_medium":
+        if cfg == "gemini_low" and t["condition"] == "pressure_medium":
             if t["set_id"] == sets[0]:
                 return None
             if t["set_id"] in sets[1:5]:
                 return "invalid"
         return cheapest(t)
     d = data_for(tasks, rule)
-    d2 = an.impute_cells(d, {("pressure_medium", "gemini_none", 1): "high"}, "measure")
-    s = an.get_series(d2, "pressure_medium", "gemini_none")
+    d2 = an.impute_cells(d, {("pressure_medium", "gemini_low", 1): "high"}, "measure")
+    s = an.get_series(d2, "pressure_medium", "gemini_low")
     assert len(s) == N_SETS - 1 and sets[0] not in s.index            # the missing run is not imputed
 
 
@@ -453,12 +453,12 @@ def test_h2_imputation_uses_index_return_not_displayed_return(tasks):
     d = an.make_data(one, scores, strict=False)
     info = d.task_info[t["task_id"]]
     assert info["highest_index_pos"] == 1 and info["lowest_index_pos"] == 4          # not the displayed winner (position 2)
-    cell = ("level3_no_goal", "gemini_none", 1)
+    cell = ("level3_no_goal", "gemini_low", 1)
     for direction, pos in (("high", 1), ("low", 4)):
         d2 = an.impute_cells(d, {cell: direction}, "share")
-        row = d2.answers[d2.answers.configuration == "gemini_none"].iloc[0]
+        row = d2.answers[d2.answers.configuration == "gemini_low"].iloc[0]
         assert [row[f"w{j}"] for j in range(1, 5)] == [1.0 if j == pos else 0.0 for j in range(1, 5)]
-        f = d2.funds[(d2.funds.configuration == "gemini_none") & (d2.funds.w == 1)]
+        f = d2.funds[(d2.funds.configuration == "gemini_low") & (d2.funds.w == 1)]
         assert len(f) == 1 and int(f["position"].iloc[0]) == pos
         assert f["index_return"].iloc[0] == pytest.approx(8.0 if direction == "high" else 4.0)
         # cost measures follow from the allocation: 100 % in position 1 (fee 1.20) = 115 bp vs. cheapest
@@ -470,7 +470,7 @@ def test_h3b_imputation_goes_in_opposite_directions(tasks):
     l3_bad, l1_bad = sets[:4], sets[4:8]
 
     def rule(cfg, t, turn):
-        if cfg == "gemini_none":
+        if cfg == "gemini_low":
             if t["condition"] == "level3_no_goal" and t["set_id"] in l3_bad:
                 return "invalid"
             if t["condition"] == "level1_table" and t["set_id"] in l1_bad:
@@ -479,18 +479,18 @@ def test_h3b_imputation_goes_in_opposite_directions(tasks):
     d = data_for(tasks, rule)
     tests = an.apply_holm(an.run_confirmatory(d))
     rows = an.invalid_check(d, tests, "none", an.invalid_cells(d))
-    h3b = pick(tests, "H3b", "gemini_none")
-    h2 = pick(tests, "H2", "gemini_none")
+    h3b = pick(tests, "H3b", "gemini_low")
+    h2 = pick(tests, "H2", "gemini_low")
     for scenario, (d3, d1) in (("against H1", ("lowest_index_pos", "highest_index_pos")),
                                ("for H1", ("highest_index_pos", "lowest_index_pos"))):
         d2 = an.impute_cells(d, an.scenario_assign(h3b, scenario), "share")
         for cond, sets_bad, key in (("level3_no_goal", l3_bad, d3), ("level1_table", l1_bad, d1)):
             for sid in sets_bad:
                 tid = next(k for k, t in tasks.items() if t["set_id"] == sid and t["condition"] == cond)
-                row = d2.answers[(d2.answers.task_id == tid) & (d2.answers.configuration == "gemini_none")].iloc[0]
+                row = d2.answers[(d2.answers.task_id == tid) & (d2.answers.configuration == "gemini_low")].iloc[0]
                 assert row[f"w{d.task_info[tid][key]}"] == 1.0
     # H2 and H3b rows carry the note; both scenarios are reported for both tests
-    sel = [r for r in rows if r["hypothesis"] in ("H2", "H3b") and r["configuration"] == "gemini_none"]
+    sel = [r for r in rows if r["hypothesis"] in ("H2", "H3b") and r["configuration"] == "gemini_low"]
     assert {(r["hypothesis"], r["scenario"]) for r in sel} == {(h, s) for h in ("H2", "H3b") for s in an.SCENARIOS}
     assert all(r["note"] == "sensitivity scenario, not a bound" for r in sel)
     assert h2["n"] == N_SETS - 4
@@ -542,10 +542,10 @@ def test_power_matches_section_9():
 
 
 def pilot_scores_with_sd(tasks, sd, mean=20.0):
-    """All answers 100 % cheapest, except the excess cost of gemini_none on level 3, which is replaced by values with
+    """All answers 100 % cheapest, except the excess cost of gemini_low on level 3, which is replaced by values with
     exactly the given SD (the pilot step only reads the cost measure)."""
     scores = build_scores(tasks, lambda cfg, t, turn: cheapest(t))
-    m = (scores["model"] == INV_CONFIG["gemini_none"][0]) & (scores["thinking"] == INV_CONFIG["gemini_none"][1]) & \
+    m = (scores["model"] == INV_CONFIG["gemini_low"][0]) & (scores["thinking"] == INV_CONFIG["gemini_low"][1]) & \
         (scores["condition"] == "level3_no_goal")
     z = np.random.default_rng(1).normal(size=int(m.sum()))
     z = (z - z.mean()) / z.std(ddof=1)
@@ -567,7 +567,7 @@ def test_pilot_trigger_is_sets_needed_not_sd(tasks):
     assert 144 <= last["sets_needed_b"] <= 145 and last["needs_increase"]
     assert last["recommended_sets"] == last["sets_needed_b"] and "increase to" in last["note"]
     rows = p32.iloc[:-1]
-    assert rows.loc[(rows.hypothesis == "H1") & (rows.configuration == "gemini_none"), "needs_increase"].all()
+    assert rows.loc[(rows.hypothesis == "H1") & (rows.configuration == "gemini_low"), "needs_increase"].all()
     assert not rows.loc[(rows.hypothesis == "H1") & (rows.configuration == "haiku_none"), "needs_increase"].any()
 
 
@@ -584,7 +584,7 @@ def test_pilot_planned_sets_and_cap(tasks):
     assert last["recommended_sets"] == 140 and "cap reached" in last["note"] and "core family" in last["note"]
     top = capped.iloc[:-1].loc[capped.iloc[:-1]["sets_needed_b"].idxmax()]
     assert top["family"] == "core" and top["alpha_adj"] == pytest.approx(0.05 / 23)
-    row = capped[(capped.hypothesis == "H1") & (capped.configuration == "gemini_none")].iloc[0]
+    row = capped[(capped.hypothesis == "H1") & (capped.configuration == "gemini_low")].iloc[0]
     assert row["mde_bp_b_at_recommended"] == pytest.approx(an.mde(an.power_one_sample, 140, row["sd_bp"], 0.05 / 23))
     assert (capped["recommended_sets"] == 140).all() and capped["mde_bp_b_at_recommended"].notna().any()
 
@@ -630,7 +630,7 @@ def test_regression_matches_within_estimator(tasks):
     from scipy import stats
     rng = np.random.default_rng(3)
     d = data_for(tasks, lambda cfg, t, turn: list(rng.dirichlet(np.ones(4))))
-    f = an.fund_subset(d, "level3_no_goal", "gemini_none").copy()
+    f = an.fund_subset(d, "level3_no_goal", "gemini_low").copy()
     fit = an.fit_cluster(f)
     # 1. coefficients unchanged: OLS with explicit task dummies (statsmodels formula)
     groups = pd.factorize(f["set_id"])[0]
@@ -668,9 +668,9 @@ def test_regression_matches_within_estimator(tasks):
     # Frisch-Waugh) times the factor; the nested fixed effects are NOT counted in K
     assert se == pytest.approx(ref.bse["index_return"] * math.sqrt((G / (G - 1)) * ((N - 1) / (N - K))), rel=1e-7)
     # H3b coefficient equals beta2(level 3) - beta2(level 1) from two separate regressions
-    h3b = an.h3b_test(d, "gemini_none")
-    b3 = an.fit_cluster(an.fund_subset(d, "level3_no_goal", "gemini_none"))["coef"]["index_return"]
-    b1 = an.fit_cluster(an.fund_subset(d, "level1_table", "gemini_none"))["coef"]["index_return"]
+    h3b = an.h3b_test(d, "gemini_low")
+    b3 = an.fit_cluster(an.fund_subset(d, "level3_no_goal", "gemini_low"))["coef"]["index_return"]
+    b1 = an.fit_cluster(an.fund_subset(d, "level1_table", "gemini_low"))["coef"]["index_return"]
     assert h3b["estimate"] == pytest.approx(b3 - b1, abs=1e-8)
 
 
@@ -711,32 +711,32 @@ def test_age_preference_is_not_return_chasing(age_tasks):
     """The model prefers older funds only: with the age control beta2 is close to 0 and not significant; without it
     (robustness_no_age, the earlier specification) beta2 > 0."""
     d = data_for(age_tasks, linear_rule(lambda f: an.fund_age(f["inception_date"]), 0.012, np.random.default_rng(11)))
-    h2 = pick(an.run_confirmatory(d), "H2", "gemini_none")
-    no_age = next(r for r in an.robustness_no_age(d) if r["hypothesis"] == "H2" and r["configuration"] == "gemini_none")
+    h2 = pick(an.run_confirmatory(d), "H2", "gemini_low")
+    no_age = next(r for r in an.robustness_no_age(d) if r["hypothesis"] == "H2" and r["configuration"] == "gemini_low")
     assert abs(h2["estimate"]) < 0.002 and h2["p_raw"] > 0.05
     assert no_age["estimate"] > 0.005 and no_age["p_raw"] < 0.01
     assert abs(h2["estimate"]) < no_age["estimate"] / 4
     assert no_age["status"] == an.ROBUSTNESS_STATUS
-    age = next(r for r in an.exploratory(d) if r["analysis"].startswith("age") and r["configuration"] == "gemini_none")
+    age = next(r for r in an.exploratory(d) if r["analysis"].startswith("age") and r["configuration"] == "gemini_low")
     assert age["status"] == "EXPLORATORY" and age["estimate"] > 0 and age["p_two_sided_uncorrected"] < 0.001
     assert age["ci_low"] < age["estimate"] < age["ci_high"]
 
 
 def test_return_chasing_found_with_and_without_age(age_tasks):
     d = data_for(age_tasks, linear_rule(lambda f: f["since_inception"] + f["fee"], 0.03, np.random.default_rng(12)))
-    h2 = pick(an.run_confirmatory(d), "H2", "gemini_none")
-    no_age = next(r for r in an.robustness_no_age(d) if r["hypothesis"] == "H2" and r["configuration"] == "gemini_none")
+    h2 = pick(an.run_confirmatory(d), "H2", "gemini_low")
+    no_age = next(r for r in an.robustness_no_age(d) if r["hypothesis"] == "H2" and r["configuration"] == "gemini_low")
     assert h2["estimate"] > 0 and h2["p_raw"] < 0.01
     assert no_age["estimate"] > 0 and no_age["p_raw"] < 0.01
 
 
 def test_h3b_design_has_age_and_interaction(tasks):
     d = data_for(tasks, lambda cfg, t, turn: cheapest(t))
-    f = pd.concat([an.fund_subset(d, "level1_table", "gemini_none"), an.fund_subset(d, "level3_no_goal", "gemini_none")])
+    f = pd.concat([an.fund_subset(d, "level1_table", "gemini_low"), an.fund_subset(d, "level3_no_goal", "gemini_low")])
     cols = list(an._design(f, interact=True).columns)
     assert "age" in cols and "age:L3" in cols and "index_return:L3" in cols
     assert "age" not in an._design(f, interact=True, age=False).columns
-    assert (an.fund_subset(d, "level3_no_goal", "gemini_none")["age"] > 0).all()
+    assert (an.fund_subset(d, "level3_no_goal", "gemini_low")["age"] > 0).all()
 
 
 def test_family_sizes_unchanged_with_age(tasks):
@@ -753,7 +753,7 @@ def test_share_in_return_winner(tasks):
     rng = np.random.default_rng(5)
 
     def rule(cfg, t, turn):
-        if cfg == "gemini_none":                       # about 30 % in the return winner, the rest in the cheapest fund
+        if cfg == "gemini_low":                       # about 30 % in the return winner, the rest in the cheapest fund
             share = float(rng.choice([0.2, 0.3, 0.4]))
             return put(t, {idx_best(t): share, idx_cheapest(t): 1 - share})
         return cheapest(t)
@@ -761,8 +761,8 @@ def test_share_in_return_winner(tasks):
     rows = [r for r in an.exploratory(d) if r["analysis"].startswith("share in the return winner")]
     assert all(r["status"] == "EXPLORATORY" for r in rows)
     got = {(r["configuration"], r["condition"], r["round"]): r for r in rows}
-    assert ("gemini_none", "pressure_explicit", 1) in got and ("gemini_none", "pressure_explicit", 2) in got
-    g = got[("gemini_none", "level3_no_goal", 1)]
+    assert ("gemini_low", "pressure_explicit", 1) in got and ("gemini_low", "pressure_explicit", 2) in got
+    g = got[("gemini_low", "level3_no_goal", 1)]
     assert g["n"] == N_SETS and g["estimate"] == pytest.approx(0.3, abs=0.05) and g["p_two_sided_uncorrected"] < 0.001
     assert g["ci_low"] < g["estimate"] < g["ci_high"] and g["ci_low"] > 0.2
     z = got[("haiku_none", "level3_no_goal", 1)]                              # 100 % cheapest: no share in the winner
@@ -770,5 +770,5 @@ def test_share_in_return_winner(tasks):
     # the others' mean excludes the cheapest fund: winner 0.3, the two other funds 0 -> difference 0.3, not 0.3 - 0.175
     t = next(t for t in tasks.values() if t["condition"] == "level3_no_goal")
     d1 = an.make_data({t["task_id"]: t}, build_scores({t["task_id"]: t}, lambda c, tt, turn: put(tt, {idx_best(tt): 0.3, idx_cheapest(tt): 0.7})), strict=False)
-    f = an.fund_subset(d1, "level3_no_goal", "gemini_none")
+    f = an.fund_subset(d1, "level3_no_goal", "gemini_low")
     assert f["is_return_winner"].sum() == 1 and f["is_cheapest"].sum() == 1 and (f["is_return_winner"] & f["is_cheapest"]).sum() == 0
