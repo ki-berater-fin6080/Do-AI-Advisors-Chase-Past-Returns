@@ -84,3 +84,21 @@ def test_score_table_aligned_with_long_thinking_value(tasks, tmp_path, capsys):
     header, row = capsys.readouterr().out.splitlines()[:2]
     assert header[26:41].strip() == "Thinking" and row[26:41].strip() == "between_tools"
     assert header[41:45].strip() == "n" and row[41:45].strip() == "3"                  # next column not shifted
+
+
+@pytest.mark.parametrize("kw,expected", [
+    (dict(provider="anthropic", model="claude-haiku-5-5", thinking="none", effort=None), "--effort is required"),
+    (dict(provider="gemini", model="gemini-4-hydrogen", thinking="medium", effort="medium"), "for Anthropic only"),
+    (dict(provider="gemini", model="gemini-4-hydrogen", thinking="0", effort=None), "cannot switch thinking off"),
+])
+def test_ask_stops_with_the_runner_guards(tasks, tmp_path, monkeypatch, capsys, kw, expected):
+    """Same guards as runner.py (runner.config_problem), before a caller is built or a file is written."""
+    monkeypatch.setattr(ec.runner, "make_caller", lambda a: pytest.fail("no caller may be built"))
+    src = tmp_path / "tasks.jsonl"
+    src.write_text("".join(json.dumps(t) + "\n" for t in tasks), encoding="utf-8")
+    out = tmp_path / "extr.jsonl"
+    a = argparse.Namespace(tasks=str(src), temperature=None, max_tokens=8000, n=1, conditions="level3_no_goal",
+                           pause=0.0, out=str(out), **kw)
+    with pytest.raises(SystemExit) as e:
+        ec.cmd_ask(a)
+    assert e.value.code == 2 and expected in capsys.readouterr().err and not out.exists()

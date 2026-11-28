@@ -27,10 +27,13 @@ in basis points per year.
 pip install -r requirements.txt
 python -m pytest
 python src/index/check_index.py            # add --plot to redraw data/index/index_plot.png
-python src/experiment/generator.py gen --design core --n 2 --seed 1 --out mini
-python src/experiment/runner.py mini_tasks.jsonl --provider mock --out mini_runs.jsonl
-python src/experiment/score_runs.py mini_tasks.jsonl mini_runs.jsonl --out mini_scores.csv
+python src/experiment/generator.py gen --design core --n 2 --seed 1 --out data/runs/quickstart_mock/mini
+python src/experiment/runner.py data/runs/quickstart_mock/mini_tasks.jsonl --provider mock --out data/runs/quickstart_mock/runs_mock.jsonl
+python src/experiment/score_runs.py data/runs/quickstart_mock/mini_tasks.jsonl data/runs/quickstart_mock/runs_mock.jsonl --out data/runs/quickstart_mock/scores.csv
 ```
+
+The dry run writes to `data/runs/quickstart_mock/`, which git ignores (`data/runs/*_mock/` in `.gitignore`), so it
+leaves no uncommitted changes behind. `generator.py` creates the output folder if it does not exist.
 
 API keys are read from `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. Run the command; if the key
 is not set, the script asks for it with hidden input. Do not put keys in commands, files or chat (they would end
@@ -141,6 +144,11 @@ python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthr
 # afterwards: scores over all runs in data/runs/main/
 python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl (Get-ChildItem data/runs/main/runs_*.jsonl).FullName `
     --out data/runs/main/scores.csv
+# after the pilot (D7): cost per fund set from the pilot tokens and the fund sets the 20 EUR cap pays for;
+# the script prints the --cap value (planned 130 + additional fund sets); replace 241 below by the printed value
+python src/experiment/estimate_costs.py data/runs/main --cap-eur 20
+python src/experiment/analyze.py --tasks data/runs/main/main_tasks.jsonl --scores data/runs/main/scores.csv `
+    --pilot --planned-sets 130 --cap 241 --out-dir data/runs/main/pilot_results/
 ```
 
 Mac/Linux:
@@ -157,7 +165,16 @@ python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthr
 # afterwards: scores over all runs in data/runs/main/
 python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl data/runs/main/runs_*.jsonl \
     --out data/runs/main/scores.csv
+# after the pilot (D7): cost per fund set from the pilot tokens and the fund sets the 20 EUR cap pays for;
+# the script prints the --cap value (planned 130 + additional fund sets); replace 241 below by the printed value
+python src/experiment/estimate_costs.py data/runs/main --cap-eur 20
+python src/experiment/analyze.py --tasks data/runs/main/main_tasks.jsonl --scores data/runs/main/scores.csv \
+    --pilot --planned-sets 130 --cap 241 --out-dir data/runs/main/pilot_results/
 ```
+
+The cost per fund set for the cap comes from the pilot runs (all five configurations, all nine core conditions,
+both answer rounds, prices in `data/runs/prices.json`), not from the mini test (preregistration D7, section 9).
+A real run stops if the repository has uncommitted changes outside `data/runs/`; the message lists the files.
 
 The next stage is the same runner command with a higher `--n-sets` (100, then 130). `score_runs.py` checks against the
 whole task file (130 fund sets), so it reports the sets not run yet as missing until the last stage.

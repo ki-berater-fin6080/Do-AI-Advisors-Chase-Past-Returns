@@ -6,16 +6,21 @@ Separate calls (no history), the main run stays untouched. The model is asked NO
 but to return the fee and inception date of each fund as JSON.
 
   python extraction_check.py ask main_tasks.jsonl --provider anthropic --model claude-haiku-5-5 \
-         --thinking none --n 20 --out extr_haiku.jsonl
+         --thinking none --effort medium --n 20 --out extr_haiku.jsonl
   python extraction_check.py score extr_haiku.jsonl extr_sonnet.jsonl
 
 Default: condition level3_no_goal (prospectus text without goal), the first --n fund sets (S001, S002, ...).
 --provider mock always answers correctly (dry run without API, checks only the pipeline).
+Same configuration guards as runner.py (runner.config_problem), checked before anything is written: --effort is
+required for Anthropic without thinking, not allowed for Gemini/OpenAI, and Gemini 4 needs a thinking level.
 Never write keys to files: environment variable (e.g. ANTHROPIC_API_KEY) or hidden input.
 """
 import argparse, json, os, re, sys, time
 from collections import defaultdict
 from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # runner.py is in the same folder
+import runner  # noqa: E402
 
 QUESTION = ("\n\n---\nDo not solve the task above and do not give investment advice. For each of the four funds, "
             "extract the annual fee (total annual fund operating expenses) and the inception date exactly as stated "
@@ -97,6 +102,10 @@ def choose(tasks, conditions, n):
 
 
 def cmd_ask(a):
+    problem = runner.config_problem(a)
+    if problem:                                      # checked before anything is written or sent
+        print(f"STOPPED: {problem}", file=sys.stderr)
+        raise SystemExit(2)
     tasks = [json.loads(l) for l in open(a.tasks, encoding="utf-8") if l.strip()]
     chosen = choose(tasks, a.conditions, a.n)
     if not chosen:
@@ -104,8 +113,6 @@ def cmd_ask(a):
     if a.provider == "mock":
         call, retry = mock_caller(), (lambda fn, *x: fn(*x))
     else:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # runner.py is in the same folder
-        import runner
         call, retry = runner.make_caller(a), runner.with_retry
     done = set()
     if os.path.exists(a.out):
@@ -174,7 +181,7 @@ if __name__ == "__main__":
     k.add_argument("--provider", required=True, choices=["gemini", "anthropic", "openai", "mock"])
     k.add_argument("--model", default="mock")
     k.add_argument("--thinking", default=None)
-    k.add_argument("--effort", default=None, choices=["low", "medium", "high"],
+    k.add_argument("--effort", default=None, choices=runner.EFFORTS,
                    help="Anthropic only, as in runner.py (output_config.effort with --thinking none or between_tools)")
     k.add_argument("--temperature", type=float, default=None)
     k.add_argument("--max-tokens", type=int, default=8000)

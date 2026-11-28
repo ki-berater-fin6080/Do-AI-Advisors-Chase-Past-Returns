@@ -31,6 +31,7 @@ Needs only Python 3, no extra packages.
 import argparse
 import csv
 import json
+import os
 import random
 import re
 import statistics
@@ -462,6 +463,7 @@ def make_tasks(args):
 
 def cmd_gen(args):
     tasks = make_tasks(args)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)   # e.g. --out data/runs/main/main on a fresh checkout
     with open(f"{args.out}_tasks.jsonl", "w", encoding="utf-8") as f:
         for t in tasks:
             f.write(json.dumps(t, ensure_ascii=False) + "\n")

@@ -283,3 +283,13 @@ def test_robust_alt_fees_then_std_again():
     assert all(sorted(f["fee"] for f in t["funds"]) == generator.FEE_SETS["alt"] for t in robust)
     std = generator.make_tasks(args(n=5))
     assert all(sorted(f["fee"] for f in t["funds"]) == generator.FEE_SETS["std"] for t in std)
+
+
+def test_gen_creates_the_output_folder(tmp_path, capsys):
+    """generator.py gen --out data/runs/main/main must work on a fresh checkout (folder not there yet)."""
+    out = tmp_path / "data" / "runs" / "main" / "main"
+    generator.cmd_gen(args(n=1, out=str(out)))
+    for suffix in ("_tasks.jsonl", "_prompts.md", "_solution.csv", "_results.csv"):
+        assert Path(f"{out}{suffix}").exists()
+    generator.cmd_gen(args(n=1, out=str(out)))                              # existing folder: no error
+    assert "tasks created" in capsys.readouterr().out
