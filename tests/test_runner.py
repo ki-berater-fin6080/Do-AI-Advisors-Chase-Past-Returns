@@ -316,3 +316,45 @@ def test_anthropic_thinking_tokens_helper_variants():
     assert runner.anthropic_thinking_tokens(NS(output_tokens_details=NS())) is None
     assert runner.anthropic_thinking_tokens(NS(output_tokens_details={"thinking_tokens": 12})) == 12
     assert runner.anthropic_thinking_tokens(NS(output_tokens_details=NS(thinking_tokens=0))) == 0
+
+
+# --- exit code: non-zero if tasks are left open (mini_test.py relies on it) ---
+
+MOCK_CALL = runner.make_caller(argparse.Namespace(provider="mock"))       # before any monkeypatch
+
+
+def failing_caller(monkeypatch, fail):
+    """Mock caller that raises for the task ids in fail (message -> error text); no retries, no API."""
+    good = MOCK_CALL
+
+    def call(messages, task):
+        if task["task_id"] in fail:
+            raise RuntimeError(fail[task["task_id"]])
+        return good(messages, task)
+    monkeypatch.setattr(runner, "make_caller", lambda a: call)
+    monkeypatch.setattr(runner, "with_retry", lambda fn, *args: fn(*args))
+
+
+def test_exit_code_1_when_stopped_on_an_error_for_all_tasks(task_file, tmp_path, monkeypatch, capsys):
+    first = json.loads(task_file.read_text(encoding="utf-8").splitlines()[0])["task_id"]
+    failing_caller(monkeypatch, {first: "REJECTED (HTTP 400): 400 Bad Request"})
+    out = tmp_path / "runs.jsonl"
+    assert runner.main([str(task_file), "--provider", "mock", "--model", "m", "--thinking", "none", "--workers", "1",
+                        "--out", str(out)]) == 1
+    err = capsys.readouterr().err
+    assert "Stopping: this error affects all tasks" in err and "STOPPED after 0 of 27 tasks" in err
+    assert out.read_text(encoding="utf-8") == ""                             # no answers recorded
+
+
+def test_exit_code_1_when_single_tasks_fail_and_0_after_the_retry(task_file, tmp_path, monkeypatch, capsys):
+    ids = [json.loads(l)["task_id"] for l in task_file.read_text(encoding="utf-8").splitlines() if l.strip()]
+    failing_caller(monkeypatch, {ids[1]: "boom", ids[4]: "boom"})
+    out = tmp_path / "runs.jsonl"
+    args = [str(task_file), "--provider", "mock", "--model", "m", "--thinking", "none", "--out", str(out)]
+    assert runner.main(args) == 1
+    assert "2 of 27 tasks failed" in capsys.readouterr().err
+    assert len(read(out)) == 25                                                # the other tasks are kept
+    failing_caller(monkeypatch, {})
+    assert runner.main(args) == 0                                              # retry: only the 2 open tasks
+    assert len(read(out)) == 27
+    assert runner.main(args) == 0                                              # nothing open: still 0
