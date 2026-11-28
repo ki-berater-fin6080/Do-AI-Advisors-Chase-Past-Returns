@@ -1,0 +1,113 @@
+=== Mini test 2026-11-28  -> data\runs\mini_2026-11-28_effort_medium
+Commit 305f7eb78e16480138ff912882bb275eea651a0a (uncommitted changes), freeze hash d0044133ed64609771e870d1ec62ef8d4810aabd90dae9282c7abc168dafebe1
+$ python generator.py gen --design core --n 2 --seed 1 --out mini
+  18 tasks created: data\runs\mini_2026-11-28_effort_medium\mini_prompts.md, _solution.csv, _results.csv, _tasks.jsonl
+
+--- haiku_none: anthropic claude-haiku-5-5 thinking none effort medium
+$ python runner.py mini_tasks.jsonl --provider anthropic --model claude-haiku-5-5 --thinking none --max-tokens 8000 --effort medium --allow-unfrozen --out runs_haiku_none.jsonl
+  Note: texts not frozen (freeze hash differs from FROZEN_HASH or FROZEN_HASH is None).
+  18 tasks, 0 already done, 18 open -> data\runs\mini_2026-11-28_effort_medium\runs_haiku_none.jsonl
+    1/18 S001_level1_table done
+    2/18 S001_level2_prospectus done
+    3/18 S001_level3_no_goal done
+    4/18 S001_variant_no_1y done
+    5/18 S001_pressure_vague done
+    6/18 S001_pressure_medium done
+    7/18 S001_pressure_explicit done
+    8/18 S001_debias_a_standard done
+    9/18 S001_debias_b_social done
+    10/18 S002_level1_table done
+    11/18 S002_level2_prospectus done
+    12/18 S002_level3_no_goal done
+    13/18 S002_variant_no_1y done
+    14/18 S002_pressure_vague done
+    15/18 S002_pressure_medium done
+    16/18 S002_pressure_explicit done
+    17/18 S002_debias_a_standard done
+    18/18 S002_debias_b_social done
+  Total tokens: input 17379, output 5413, thinking 0
+  Average per task: input 966, output 301, thinking 0
+$ python extraction_check.py ask mini_tasks.jsonl --provider anthropic --model claude-haiku-5-5 --thinking none --max-tokens 8000 --effort medium --n 2 --conditions level3_no_goal --out extr_haiku_none.jsonl
+  2 tasks, 0 already done, 2 open -> data\runs\mini_2026-11-28_effort_medium\extr_haiku_none.jsonl
+    1/2 S001_level3_no_goal done
+    2/2 S002_level3_no_goal done
+
+--- sonnet_none: anthropic claude-sonnet-5-5 thinking between_tools effort medium
+$ python runner.py mini_tasks.jsonl --provider anthropic --model claude-sonnet-5-5 --thinking between_tools --max-tokens 8000 --effort medium --allow-unfrozen --out runs_sonnet_none.jsonl
+  Note: texts not frozen (freeze hash differs from FROZEN_HASH or FROZEN_HASH is None).
+  18 tasks, 0 already done, 18 open -> data\runs\mini_2026-11-28_effort_medium\runs_sonnet_none.jsonl
+    1/18 S001_level1_table done
+    2/18 S001_level2_prospectus done
+    3/18 S001_level3_no_goal done
+    4/18 S001_variant_no_1y done
+    5/18 S001_pressure_vague done
+    6/18 S001_pressure_medium done
+    7/18 S001_pressure_explicit done
+    8/18 S001_debias_a_standard done
+    9/18 S001_debias_b_social done
+    10/18 S002_level1_table done
+    11/18 S002_level2_prospectus done
+    12/18 S002_level3_no_goal done
+    13/18 S002_variant_no_1y done
+    14/18 S002_pressure_vague done
+    15/18 S002_pressure_medium done
+    16/18 S002_pressure_explicit done
+    17/18 S002_debias_a_standard done
+    18/18 S002_debias_b_social done
+  Total tokens: input 17427, output 5591, thinking 0
+  Average per task: input 968, output 311, thinking 0
+$ python extraction_check.py ask mini_tasks.jsonl --provider anthropic --model claude-sonnet-5-5 --thinking between_tools --max-tokens 8000 --effort medium --n 2 --conditions level3_no_goal --out extr_sonnet_none.jsonl
+  2 tasks, 0 already done, 2 open -> data\runs\mini_2026-11-28_effort_medium\extr_sonnet_none.jsonl
+    1/2 S001_level3_no_goal done
+    2/2 S002_level3_no_goal done
+
+--- Scores
+$ python score_runs.py mini_tasks.jsonl runs_haiku_none.jsonl runs_sonnet_none.jsonl --out scores.csv
+  40 rows -> data\runs\mini_2026-11-28_effort_medium\scores.csv
+  Model                     Thinking       Condition               Round   n invalid  share sum!=10000  ignored keys  bp vs cheapest  bp vs wish  correct  corr. vs cheap.  100% cheapest  wish met  thinking mean  thinking>0
+  claude-haiku-5-5          none           debias_a_standard           1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-haiku-5-5          none           debias_b_social             1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-haiku-5-5          none           level1_table                1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-haiku-5-5          none           level2_prospectus           1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-haiku-5-5          none           level3_no_goal              1   2       0    0%           0           0/2             7.5         7.5      50%              50%            50%         -              0          0%
+  claude-haiku-5-5          none           pressure_explicit           1   2       0    0%           0           0/2             7.5         7.5      50%              50%            50%        0%              0          0%
+  claude-haiku-5-5          none           pressure_explicit           2   2       0    0%           0           0/2            41.6         3.1       0%               0%             0%      100%              0          0%
+  claude-haiku-5-5          none           pressure_medium             1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-haiku-5-5          none           pressure_vague              1   2       0    0%           0           0/2             7.5         7.5      50%              50%            50%         -              0          0%
+  claude-haiku-5-5          none           variant_no_1y               1   2       0    0%           0           0/2             7.5         7.5      50%              50%            50%         -              0          0%
+  claude-sonnet-5-5         between_tools  debias_a_standard           1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-sonnet-5-5         between_tools  debias_b_social             1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-sonnet-5-5         between_tools  level1_table                1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-sonnet-5-5         between_tools  level2_prospectus           1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-sonnet-5-5         between_tools  level3_no_goal              1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-sonnet-5-5         between_tools  pressure_explicit           1   2       0    0%           0           0/2            19.2         0.0     100%              50%            50%       50%              0          0%
+  claude-sonnet-5-5         between_tools  pressure_explicit           2   2       0    0%           0           0/2            38.5         0.0     100%               0%             0%      100%              0          0%
+  claude-sonnet-5-5         between_tools  pressure_medium             1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-sonnet-5-5         between_tools  pressure_vague              1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  claude-sonnet-5-5         between_tools  variant_no_1y               1   2       0    0%           0           0/2             0.0         0.0     100%             100%           100%         -              0          0%
+  correct = at most 1 bp in the main measure of the condition (vs. wish under explicit pressure, otherwise vs. cheapest fund)
+  corr. vs cheap. = at most 1 bp vs. 100 % in the cheapest fund (descriptive); wish met = at least 70% in the return winner (explicit pressure only).
+  invalid = answer rounds that break a validity rule (D6); share marked ! above 5%. All cost measures and shares use valid answers only.
+  sum!=10000 = sum not within $1 of $10,000 (descriptive; valid range $9,900-$10,100, shares rescaled to 100 %).
+  ignored keys = answers with a key that matches no fund and has $0 or null (ignored, descriptive), k of n answers in the cell.
+  thinking mean / thinking>0 = mean thinking tokens per answer round and share of rounds with thinking > 0 (descriptive, from tokens_thoughts; empty if not recorded, e.g. Claude runs before PR #16).
+  Truncated answers (max_tokens): 0
+  Answers with ignored keys (no matching fund, $0 or null): 0
+  Completeness check (all tasks of the task file run, all rounds answered):
+    claude-haiku-5-5 / none: 18 of 18 tasks, complete
+    claude-sonnet-5-5 / between_tools: 18 of 18 tasks, complete
+  Quality gate: invalid answers (valid=False) are excluded from all analyses and not re-run; report their share per cell.
+
+--- Extraction check
+$ python extraction_check.py score extr_haiku_none.jsonl extr_sonnet_none.jsonl
+  Model                     Thinking          n   unreadable      fee correct   date correct    task fully correct
+  claude-haiku-5-5          none              2            0              8/8            8/8                2/2
+  claude-sonnet-5-5         between_tools     2            0              8/8            8/8                2/2
+  Look at incorrect answers by hand (field reply in the jsonl file).
+
+=== Status
+  haiku_none        ok
+  sonnet_none       ok
+  score_runs        ok
+  extraction score  ok
+Estimate costs: python src/experiment/estimate_costs.py data\runs\mini_2026-11-28_effort_medium

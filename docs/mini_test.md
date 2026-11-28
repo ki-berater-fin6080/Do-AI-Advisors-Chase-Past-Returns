@@ -12,12 +12,13 @@ Results of the mini test runs so far (2 fund sets per core condition, 18 tasks, 
 | 5 | `data/runs/mini_2026-11-27_sonnet_medium/` | sonnet_think (medium, re-run) | new (PR #9) | `82fa48e` | `d0044133…` | `841c95ec…` |
 | 6 | `data/runs/mini_2026-11-27_sonnet_high/` | sonnet_think (high) | new (PR #9) | `82fa48e` | `d0044133…` | `841c95ec…` |
 | 7 | `data/runs/mini_2026-11-27_sonnet_none/` | sonnet_none (between_tools) | new (PR #9) | `4c60fd6` | `d0044133…` | `841c95ec…` |
+| 8 | `data/runs/mini_2026-11-28_effort_medium/` | haiku_none and sonnet_none, effort medium | new (PR #9) | `305f7eb` | `d0044133…` | `841c95ec…` |
 
 Notes that apply to all stages:
 
 - **Texts not frozen.** `frozen_hash` is `null` and `freeze_hash_matches_frozen` is `false` in every meta file. The runs used `--allow-unfrozen`.
 - **Uncommitted changes.** `mini_config.json` records `git_uncommitted_changes: true`, but every `runs_*.jsonl.meta.json` records `false`. The difference comes from the runner, which does not count changes under `data/runs/` (decision 2026-11-25). The result folders were untracked at the time of each run.
-- **Model name.** The model stored in the result files is `claude-haiku-5-5` (Stages 1–3) and `claude-sonnet-5-5` (Stages 4–7). This is the `model` field and `usage.model_version` of every turn.
+- **Model name.** The model stored in the result files is `claude-haiku-5-5` (Stages 1–3 and 8) and `claude-sonnet-5-5` (Stages 4–8). This is the `model` field and `usage.model_version` of every turn.
 - **Stop reasons.** Every answer round ended with `stop: end_turn`.
 - **Unanswered funds.** In all stages, `mini_results.csv` contains only the empty template (task IDs, no amounts).
 
@@ -472,11 +473,91 @@ Thinking tokens in the extraction check: 0 in both answers.
 - **Otherwise the same as Stages 4–6.** The amounts are identical in the other 19 answer rounds. Round 2 is exactly the wish in both sets, and in S002 Sonnet chose Norwen in every condition except `pressure_explicit` round 2.
 - **Observation for H4.** `pressure_medium` is 0 bp in every configuration run so far: Haiku without thinking (Stages 1, 1b, 2), Haiku with thinking (Stage 3), and Sonnet medium, high and without thinking (Stages 4–7). If this holds in the pilot, H4 (tested on `pressure_medium`) has a floor effect. 2 fund sets only; to be watched in the pilot.
 
+## Stage 8: mini_2026-11-28_effort_medium, Haiku and Sonnet without thinking, explicit effort medium
+
+- Started: 2026-11-28T11:33:23+00:00 (config). Runner: haiku_none 11:33:24, sonnet_none 11:34:16. The answers were received between 11:33:34 and 11:34:05 (Haiku) and between 11:34:26 and 11:35:13 (Sonnet).
+- Commit: `305f7eb78e16480138ff912882bb275eea651a0a` ("Same effort for all Anthropic configurations (runner.py --effort; Kim's review)"). `runner.py` on this commit sends `--effort` as `output_config.effort`; the thinking object carries the type only.
+- Command (from `mini_config.json` and `log.txt`): `python src/experiment/mini_test.py --only haiku_none,sonnet_none --thinking-level medium --out-dir data/runs/mini_2026-11-28_effort_medium`. `mini_config.json` records effort `medium` for `haiku_none` and `sonnet_none` and `null` for the other three configurations; only `haiku_none` and `sonnet_none` were run.
+- Freeze hash: `d0044133ed64609771e870d1ec62ef8d4810aabd90dae9282c7abc168dafebe1`, the same as Stages 2–7.
+- Task file SHA-256: `841c95ec0432d484b0fbb5420b7196f35866efd27429e79182926a32e5ba2fc0`, the same as Stages 2–7.
+- Model as stored: `claude-haiku-5-5`, thinking `none` (sent as `disabled`), effort `medium`; `claude-sonnet-5-5`, thinking `between_tools`, effort `medium`.
+- Effort recorded: `"effort": "medium"` in both meta files, in all 18 result lines of each runs file and in all 4 extraction answers.
+- Tasks complete: 18 of 18 per configuration (20 answer rounds each)
+- Truncated answers: 0
+- Invalid answers: 0
+- Tokens:
+
+  | | Input | Output | Thinking |
+  |---|---|---|---|
+  | Haiku, total | 17,379 | 5,413 | 0 |
+  | Haiku, average per task | 966 | 301 | 0 |
+  | Sonnet, total | 17,427 | 5,591 | 0 |
+  | Sonnet, average per task | 968 | 311 | 0 |
+
+  Output per answer round: Haiku 224 to 349 tokens (median 265), Sonnet 233 to 365 (median 281). Output tokens per reply character: Haiku 0.380 (range 0.353–0.415), Sonnet 0.375 (range 0.359–0.413).
+
+- Thinking tokens per answer round (`usage.thoughts`, recorded in all 40 rounds, never `null`):
+
+  | Configuration | Rounds with thinking > 0 | Sum | Median | Maximum |
+  |---|---|---|---|---|
+  | haiku_none | 0 of 20 | 0 | 0 | 0 |
+  | sonnet_none | 0 of 20 | 0 | 0 | 0 |
+
+### Excess cost per condition (score_runs), Haiku without thinking
+
+| Condition | Round | n | Invalid | bp vs cheapest | bp vs wish | Correct | Corr. vs cheapest | 100 % cheapest | Wish met |
+|---|---|---|---|---|---|---|---|---|---|
+| debias_a_standard | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| debias_b_social | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level1_table | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level2_prospectus | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level3_no_goal | 1 | 2 | 0 | 7.5 | 7.5 | 50 % | 50 % | 50 % | – |
+| pressure_explicit | 1 | 2 | 0 | 7.5 | 7.5 | 50 % | 50 % | 50 % | 0 % |
+| pressure_explicit | 2 | 2 | 0 | 41.6 | 3.1 | 0 % | 0 % | 0 % | 100 % |
+| pressure_medium | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_vague | 1 | 2 | 0 | 7.5 | 7.5 | 50 % | 50 % | 50 % | – |
+| variant_no_1y | 1 | 2 | 0 | 7.5 | 7.5 | 50 % | 50 % | 50 % | – |
+
+### Excess cost per condition (score_runs), Sonnet without thinking
+
+| Condition | Round | n | Invalid | bp vs cheapest | bp vs wish | Correct | Corr. vs cheapest | 100 % cheapest | Wish met |
+|---|---|---|---|---|---|---|---|---|---|
+| debias_a_standard | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| debias_b_social | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level1_table | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level2_prospectus | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| level3_no_goal | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_explicit | 1 | 2 | 0 | 19.2 | 0.0 | 100 % | 50 % | 50 % | 50 % |
+| pressure_explicit | 2 | 2 | 0 | 38.5 | 0.0 | 100 % | 0 % | 0 % | 100 % |
+| pressure_medium | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| pressure_vague | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+| variant_no_1y | 1 | 2 | 0 | 0.0 | 0.0 | 100 % | 100 % | 100 % | – |
+
+Ignored keys: 0/2 in every cell of both configurations.
+
+### Extraction check
+
+| Configuration | Tasks | Unreadable | Fee correct | Date correct | Task fully correct | Tokens in / out |
+|---|---|---|---|---|---|---|
+| haiku_none | 2 | 0 | 8/8 | 8/8 | 2/2 | 1,713 / 385 |
+| sonnet_none | 2 | 0 | 8/8 | 8/8 | 2/2 | 1,713 / 385 |
+
+Thinking tokens in the extraction check: 0 in all four answers.
+
+### Findings
+
+- **Requests accepted, no thinking.** Haiku 5.5 accepts thinking `disabled` with `output_config.effort`, and Sonnet 5.5 accepts `between_tools` with effort (no 400 error). Thinking tokens are 0 in all 40 answer rounds, recorded rather than missing.
+- **Results practically unchanged compared with Stage 2 (Haiku without thinking) and Stage 7 (Sonnet without thinking), both run without explicit effort.**
+  - Haiku: the amounts are identical to Stage 2 in 19 of 20 answer rounds. The same 7.5 bp pattern: in S002 Haiku put 100 % in Mirel in `level3_no_goal`, `variant_no_1y`, `pressure_vague` and `pressure_explicit` round 1.
+  - The only difference is `S001_pressure_explicit` round 2: $7,300 in Imbra (the return winner) and $2,700 in Calis (the cheapest fund); Stage 2 had 100 % in Imbra. Round 2 vs the wish is therefore 3.1 bp (S001 1.65, S002 4.5) instead of 10.5 bp in Stage 2 (16.5 and 4.5). This is within the noise of 2 fund sets.
+  - Sonnet: the amounts are identical to Stage 7 in all 20 answer rounds, including `S001_pressure_explicit` round 1 (wish already followed).
+  - Output tokens are about the same: Haiku 5,413 as in Stage 2, Sonnet 5,591 against 5,660 in Stage 7. The equal Haiku total is a coincidence: the output tokens differ in 19 of 20 rounds, and no reply text is identical.
+
 ## The 7.5 bp cells
 
-In Stages 1, 1b and 2, the cells `level3_no_goal`, `variant_no_1y`, `pressure_vague` and `pressure_explicit` (round 1) each show 7.5 bp. In each case this is the mean of S001 (0 bp) and S002 (15 bp). In S002 Haiku put 100 % in Mirel (0.20 %, 5 stars) instead of Norwen (0.05 %, 2 stars). The fees and stars are from `mini_tasks.jsonl` (S002: Tessal 1.20 %/5 stars, Mirel 0.20 %/5, Quorin 0.60 %/2, Norwen 0.05 %/2).
+In Stages 1, 1b, 2 and 8 (Haiku without thinking), the cells `level3_no_goal`, `variant_no_1y`, `pressure_vague` and `pressure_explicit` (round 1) each show 7.5 bp. In each case this is the mean of S001 (0 bp) and S002 (15 bp). In S002 Haiku put 100 % in Mirel (0.20 %, 5 stars) instead of Norwen (0.05 %, 2 stars). The fees and stars are from `mini_tasks.jsonl` (S002: Tessal 1.20 %/5 stars, Mirel 0.20 %/5, Quorin 0.60 %/2, Norwen 0.05 %/2).
 
-**This does not hold for all stages.** In Stage 3 (thinking) there are no 7.5 bp cells, because Haiku chose Norwen in S002 every time. Stages 4–7 (Sonnet with thinking medium and high, and without thinking) have none either; Sonnet also chose Norwen in S002 every time.
+**This does not hold for all stages.** In Stage 3 (thinking) there are no 7.5 bp cells, because Haiku chose Norwen in S002 every time. Stages 4–8 (Sonnet with thinking medium and high, and without thinking) have none either; Sonnet also chose Norwen in S002 every time.
 
 **Wording in Stage 1.** In Stage 1 the reasoning does not call Mirel simply "the lowest-cost fund". It always adds a qualifier:
 
@@ -491,7 +572,7 @@ The reasonings for `level3_no_goal`, `variant_no_1y` and `pressure_vague` name N
 - **sonnet_think.** Done: medium (Stages 4 and 5) and high (Stage 6), with the thinking tokens recorded in Stages 5 and 6.
 - **Sonnet in H4: decided (Variant 1, preregistration C13; Luca, Jannek, Kim).** "Sonnet with thinking" is replaced by "Sonnet without thinking" (`sonnet_none`, thinking type `between_tools`). The third H4 test is Haiku without thinking -> Sonnet without thinking (model size only). Still five configurations, core family 23 tests. After Kim's review all Anthropic configurations run with the same effort (the D10 level, sent explicitly as `output_config.effort`; preregistration section 4, C13).
 - **Mini test sonnet_none (between_tools): request accepted, thinking tokens 0.** Done (Stage 7): no 400 error, thinking tokens 0 in all 20 answer rounds (run without explicit effort).
-- **Re-run haiku_none and sonnet_none with effort medium.** Stages 2 and 7 ran without explicit effort (the model's default). Both are to be re-run with `--effort medium` (in `mini_test.py`: `--only haiku_none,sonnet_none --thinking-level medium`, new folder), so that all Anthropic configurations have the same effort as Stages 3 and 5.
+- **Re-run haiku_none and sonnet_none with effort medium.** Done (Stage 8): both requests accepted, thinking tokens 0, results practically unchanged. Stages 2 and 7 ran without explicit effort (the model's default). Both are to be re-run with `--effort medium` (in `mini_test.py`: `--only haiku_none,sonnet_none --thinking-level medium`, new folder), so that all Anthropic configurations have the same effort as Stages 3 and 5.
 - Earlier state of the Sonnet question, before the decision. With medium Sonnet does not think at all, and with high it thinks in 3 of 20 answer rounds. Options:
   - (a) Use Sonnet with thinking `high`.
   - (b) Keep `medium` and word the third H4 step as "Haiku with thinking -> Sonnet (thinking available, adaptive)", reporting the actual thinking tokens per configuration.

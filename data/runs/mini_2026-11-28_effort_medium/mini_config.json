@@ -1,0 +1,58 @@
+{
+  "n_sets": 2,
+  "seed": 1,
+  "max_tokens": 8000,
+  "provider": "real",
+  "configs": [
+    {
+      "name": "gemini_none",
+      "provider": "gemini",
+      "model": "gemini-4-hydrogen",
+      "thinking": "none",
+      "effort": null
+    },
+    {
+      "name": "gemini_think",
+      "provider": "gemini",
+      "model": "gemini-4-hydrogen",
+      "thinking": "medium",
+      "effort": null
+    },
+    {
+      "name": "haiku_none",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "thinking": "none",
+      "effort": "medium"
+    },
+    {
+      "name": "haiku_think",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "thinking": "medium",
+      "effort": null
+    },
+    {
+      "name": "sonnet_none",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "thinking": "between_tools",
+      "effort": "medium"
+    }
+  ],
+  "date": "2026-11-28",
+  "metadata": {
+    "git_commit": "305f7eb78e16480138ff912882bb275eea651a0a",
+    "git_uncommitted_changes": true,
+    "freeze_hash": "d0044133ed64609771e870d1ec62ef8d4810aabd90dae9282c7abc168dafebe1",
+    "python": "3.13.5",
+    "packages": {
+      "numpy": "2.5.5",
+      "pandas": "3.1.1",
+      "anthropic": "2.12.0",
+      "google-genai": "3.6.1",
+      "openai": "3.57.0"
+    },
+    "started_at": "2026-11-28T11:33:23+00:00"
+  }
+}
