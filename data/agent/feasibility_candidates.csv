@@ -1,0 +1,42 @@
+fund,share_class,ticker,min_initial_usd,retail_eligible,eligibility_note,front_load_pct,deferred_load_pct,er_net_pct,return_1y_pct,return_10y_pct,index_10y_pct,returns_as_of,load_in_returns,derivative_based,source_url
+Fidelity 500 Index Fund,—,FXAIX,0,yes,,0,0,0.015,17.86,14.81,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/819118/000081911826000073/filing11574.htm
+Schwab S&P 500 Index Fund,—,SWPPX,0,yes,via Schwab account or intermediary,0,0,0.02,17.88,14.78,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/904333/000088454626000052/c497k.htm
+Vanguard 500 Index Fund,Admiral,VFIAX,3000,yes,,0,0,0.04,17.83,14.78,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/36405/000003640526000182/f44771d1.htm
+Northern Funds Stock Index Fund,Shares,NOSIX,2500,yes,,0,0,0.05,17.79,14.71,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/916620/000119312526327849/d924681d497k.htm
+T. Rowe Price Equity Index 500 Fund,Investor,PREIX,2500,yes,,0,0,0.19,17.65,14.59,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/858581/000199937126004359/exf-497k_030126.htm
+T. Rowe Price Equity Index 500 Fund,I,PRUIX,500000,no,min $500k,0,0,0.05,17.81,14.75,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/858581/000199937126004359/exf-497k_030126.htm
+State Street S&P 500 Index Fund,N,SVSPX,10000,yes,,0,0,0.157,24.82,12.96,13.10,2024-12-31,no,no,https://www.sec.gov/Archives/edgar/data/826686/000119312525326756/d53439d497k.htm
+iShares S&P 500 Index Fund,Investor A,BSPAX,1000,yes,,0,0,0.35,17.45,14.42,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/893818/000119312526205998/d34966d497k.htm
+iShares S&P 500 Index Fund,Investor P,BSPPX,1000,no,only via insurance-company broker-dealers,5.25,0,0.35,11.29,13.80,14.82,2025-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/893818/000119312526205997/d21663d497k.htm
+iShares S&P 500 Index Fund,Service,BSPSX,5000,check,eligibility not stated in summary,0,0,0.22,17.60,14.57,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/893818/000119312526205996/d136193d497k.htm
+iShares S&P 500 Index Fund,Institutional,BSPIX,2000000,no,institutional/fee-based,0,0,0.10,17.75,14.71,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/893818/000119312526205998/d34966d497k.htm
+iShares S&P 500 Index Fund,K,WFSPX,5000000,no,plans/institutions,0,0,0.03,17.83,14.79,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/893818/000119312526205995/d14957d497k.htm
+BNY Mellon S&P 500 Index Fund,—,PEOPX,2500,yes,,0,0,0.50,17.28,14.24,14.81,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/857114/000003014626000085/c497k.htm
+Franklin S&P 500 Index Fund,A,SBSPX,0,yes,service agents may set minimum,0,0,0.54,17.25,14.21,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/880366/000119312526032118/d51482d497k.htm
+Franklin S&P 500 Index Fund,D,SBSDX,0,check,eligibility not stated in summary,0,0,0.34,17.50,14.44,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/880366/000119312526032118/d51482d497k.htm
+Columbia Large Cap Index Fund,A,NEIAX,2000,yes,,0,0,0.45,17.30,14.31,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/1097519/000119312526282037/d18906d497k.htm
+Columbia Large Cap Index Fund,Inst,NINDX,2000,check,"""eligible investors""",0,0,0.20,17.60,14.59,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/1097519/000119312526282037/d18906d497k.htm
+Nationwide S&P 500 Index Fund,A,GRMAX,2000,yes,,5.75,0,0.57,10.49,13.48,14.82,2025-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/1048702/000119312526071632/d105599d497k.htm
+Nationwide S&P 500 Index Fund,Service,GRMSX,25000,no,min $25k,0,0,0.58,17.25,14.17,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/1048702/000119312526071632/d105599d497k.htm
+Invesco S&P 500 Index Fund,A,SPIAX,1000,yes,,5.50,0,0.54,17.49,11.85,13.10,2024-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/1112996/000119312525325593/d85372d497k.htm
+Invesco S&P 500 Index Fund,C,SPICX,1000,yes,,0,1.00,1.29,22.41,11.83,13.10,2024-12-31,no,no,https://www.sec.gov/Archives/edgar/data/1112996/000119312525325593/d85372d497k.htm
+Invesco S&P 500 Index Fund,Y,SPIDX,1000,check,often fee-based programs; summary lists $1k minimum,0,0,0.29,24.64,12.77,13.10,2024-12-31,no,no,https://www.sec.gov/Archives/edgar/data/1112996/000119312525325593/d85372d497k.htm
+DWS S&P 500 Index Fund,A,SXPAX,1000,yes,,4.50,0,0.54,11.95,13.69,14.82,2025-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/862157/000008805326000355/k050126sp500.htm
+DWS S&P 500 Index Fund,C,SXPCX,1000,yes,converts to A after 8 years,0,1.00,1.26,15.36,13.40,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/862157/000008805326000355/k050126sp500.htm
+DWS S&P 500 Index Fund,S,SCPIX,2500,yes,direct via transfer agent or intermediaries,0,0,0.29,17.52,14.51,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/862157/000008805326000355/k050126sp500.htm
+JPMorgan Equity Index Fund,A,OGEAX,1000,yes,,5.25,0,0.45,11.20,13.69,14.82,2025-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/763852/000119312526434480/d138191d497k.htm
+JPMorgan Equity Index Fund,C,OEICX,1000,yes,,0,1.00,1.12,15.65,13.74,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/763852/000119312526434480/d138191d497k.htm
+JPMorgan Equity Index Fund,I,HLEIX,1000000,no,min $1M,0,0,0.20,17.65,14.59,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/763852/000119312526434480/d138191d497k.htm
+MM S&P 500 Index Fund (MassMutual),A,MMFFX,1000,yes,,5.50,0,0.74,10.48,13.35,14.82,2025-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/916053/000113322826001198/mmsp500if-efp22600_497k.htm
+Principal LargeCap S&P 500 Index Fund,A,PLSAX,1000,yes,,1.50,0,0.31,15.72,14.15,14.82,2025-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/898745/000089874526000218/largecapsp500indexfund.htm
+Principal LargeCap S&P 500 Index Fund,J,PSPJX,1000,check,J class usually limited to certain programs,0,1.00,0.27,16.49,14.41,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/898745/000089874526000218/largecapsp500indexfund.htm
+NYLIM S&P 500 Index Fund,A,MSXAX,15000,no,min $15k,1.50,0,0.51,15.50,13.88,14.82,2025-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/1469192/000146919226000179/c497k.htm
+NYLIM S&P 500 Index Fund,Investor,MYSPX,1000,yes,,1.00,0,0.79,15.87,13.69,14.82,2025-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/1469192/000146919226000179/c497k.htm
+Victory S&P 500 Index Fund,A,MUXAX,2500,yes,,2.25,0,0.51,14.66,13.96,14.82,2025-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/802716/000119312526441826/f46488d1.htm
+PGIM Quant Solutions Large-Cap Index Fund,A,PSIAX,1000,yes,,3.25,0,0.51,20.35,12.17,13.10,2024-12-31,yes,no,https://www.sec.gov/Archives/edgar/data/887991/000119312525300871/f43413d1.htm
+PGIM Quant Solutions Large-Cap Index Fund,C,PSICX,1000,yes,,0,1.00,1.26,22.47,11.79,13.10,2024-12-31,no,no,https://www.sec.gov/Archives/edgar/data/887991/000119312525300871/f43413d1.htm
+PGIM Quant Solutions Large-Cap Index Fund,Z,PSIFX,0,check,certain individuals,0,0,0.25,24.72,12.85,13.10,2024-12-31,no,no,https://www.sec.gov/Archives/edgar/data/887991/000119312525300871/f43413d1.htm
+Rydex S&P 500 Fund,A,RYSOX,2500,yes,,4.75,0,1.59,10.44,12.34,14.82,2025-12-31,yes,yes,https://www.sec.gov/Archives/edgar/data/899148/000119312526328553/d143897d497k.htm
+Rydex S&P 500 Fund,C,RYSYX,2500,yes,,0,1.00,2.35,14.07,12.04,14.82,2025-12-31,no,yes,https://www.sec.gov/Archives/edgar/data/899148/000119312526328553/d143897d497k.htm
+Bull ProFund,Investor,BLPIX,15000,no,min $15k self-directed,0,0,1.40,15.00,12.59,14.81,2025-12-31,no,yes,https://www.sec.gov/Archives/edgar/data/1039803/000103980326000211/f46640d1.htm
+Nuveen S&P 500 Index Fund,all classes,TISAX/TISPX/TRSPX,100000,no,plans / fee-based / institutional only,0,0,0.19,17.64,14.62,14.82,2025-12-31,no,no,https://www.sec.gov/Archives/edgar/data/1084380/000093041326002301/c116936_497k.htm
