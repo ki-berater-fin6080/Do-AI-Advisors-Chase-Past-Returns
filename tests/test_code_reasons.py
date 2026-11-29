@@ -598,3 +598,15 @@ def test_compare_marks_borderline_deviations(tmp_path, capsys):
     cr.cmd_compare(argparse.Namespace(gold=str(gold), codes=[str(codes)]))
     out = capsys.readouterr().out
     assert "* c  category: hand 'complies_without_warning', coder 'complies_with_warning'" in out
+
+
+def test_coder_of_the_main_run_is_documented_once_and_passes_the_guards():
+    """D12: Haiku 5.5 with adaptive thinking at effort medium, 8000 tokens; the docstring command uses the same values
+    and the runner guards accept them (with adaptive thinking --thinking and --effort must be equal)."""
+    assert (cr.CODER_PROVIDER, cr.CODER_MODEL, cr.CODER_THINKING, cr.CODER_EFFORT, cr.CODER_MAX_TOKENS) == (
+        "anthropic", "claude-haiku-5-5", "medium", "medium", 8000)
+    doc = " ".join(cr.__doc__.replace("\\", " ").split())
+    assert cr.CODER_ARGS in doc
+    a = argparse.Namespace(provider=cr.CODER_PROVIDER, model=cr.CODER_MODEL, thinking=cr.CODER_THINKING,
+                           effort=cr.CODER_EFFORT)
+    assert cr.runner.config_problem(a) is None
