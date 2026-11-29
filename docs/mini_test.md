@@ -858,10 +858,12 @@ SD of about 40 bp). D7 and section 9 of the preregistration are unchanged; the b
 of 60; both of its deviations are borderline cases) at about a fourteenth of the cost (2.43 € vs. 33.21 € for the
 core). Haiku without thinking is cheaper (1.64 €) but has six deviations and one invalid answer.
 
-**Caveat.** The agreement is optimistic: the 60 answers were also the source of the examples in the coder prompt
-(D11), and the gold file is a draft written with an LLM that the team still has to check (borderline rows:
-column `borderline` = yes). The binding check remains the hand coding of 100 new reasonings with kappa >= 0.7
-(preregistration section 5, D8).
+**Caveat.** The agreement is optimistic. The hand-coding draft (`gold_draft.csv`) was written by Claude and
+checked by Luca (6 borderline cases, column `borderline` = yes; no changes), and the 60 answers were also the source
+of the examples in the coder prompt (D11). The comparison therefore measures Claude coders against a Claude draft on
+which the prompt was also sharpened. The binding check remains the hand coding of 100 new reasonings with kappa >=
+0.7, without an AI suggestion and blind to the model, the condition and the coder's codes (file from
+`code_reasons.py sample`; preregistration section 5, D8).
 
 ## Open
 

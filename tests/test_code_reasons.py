@@ -339,7 +339,7 @@ def test_agreement_leaves_out_missing_and_invalid(capsys, tmp_path):
         w.writerows(rows[:4])
     codes = tmp_path / "codes.jsonl"
     codes.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
-    cr.cmd_agree(argparse.Namespace(hand=str(hand), codes=str(codes)))
+    cr.cmd_agree(argparse.Namespace(hand=str(hand), codes=str(codes), any_coder=True))
     out = capsys.readouterr().out
     assert "missing" in out and "invalid" in out
 
@@ -354,7 +354,7 @@ def test_mismatch_share_per_cell(tmp_path, capsys):
     assert cr.mismatch_share({"top_mismatch": 0, "top_checked": 0}) == "0/0 (-)"
     path = tmp_path / "codes.jsonl"
     path.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
-    cr.cmd_summary(argparse.Namespace(codes=str(path)))
+    cr.cmd_summary(argparse.Namespace(codes=str(path), any_coder=True))
     out = capsys.readouterr().out
     assert "1/3 (33%)" in out and "check by hand" not in out
     assert "amounts count" in out and "the answer stays valid" in out
@@ -610,3 +610,71 @@ def test_coder_of_the_main_run_is_documented_once_and_passes_the_guards():
     a = argparse.Namespace(provider=cr.CODER_PROVIDER, model=cr.CODER_MODEL, thinking=cr.CODER_THINKING,
                            effort=cr.CODER_EFFORT)
     assert cr.runner.config_problem(a) is None
+
+
+def coder_lines(*coders):
+    """One code line per coder (model, thinking, effort)."""
+    return [{"code_id": f"x{i}", "coder": {"provider": "anthropic", "model": m, "thinking": th, "effort": ef}}
+            for i, (m, th, ef) in enumerate(coders)]
+
+
+MAIN_CODER = (cr.CODER_MODEL, cr.CODER_THINKING, cr.CODER_EFFORT)
+
+
+def test_coder_problem_accepts_the_coder_of_the_main_run():
+    assert cr.coder_problem(coder_lines(MAIN_CODER, MAIN_CODER)) is None
+    assert cr.coder_problem([]) is None
+
+
+@pytest.mark.parametrize("other", [("claude-sonnet-5-5", cr.CODER_THINKING, cr.CODER_EFFORT),
+                                   (cr.CODER_MODEL, "none", cr.CODER_EFFORT),
+                                   (cr.CODER_MODEL, cr.CODER_THINKING, "high")])
+def test_coder_problem_rejects_another_model_thinking_or_effort(other):
+    msg = cr.coder_problem(coder_lines(other, other))
+    assert msg and "not the coder of the main run" in msg and "/".join(other) in msg
+    assert cr.coder_problem(coder_lines(other, other), any_coder=True) is None
+
+
+def test_coder_problem_rejects_mixed_coders_even_with_any_coder():
+    other = ("claude-haiku-5-5", "none", "medium")
+    for any_coder in (False, True):
+        msg = cr.coder_problem(coder_lines(MAIN_CODER, other, other), any_coder=any_coder)
+        assert msg and "different coders" in msg and "(2 lines)" in msg and "(1 lines)" in msg
+    assert "different coders" in cr.coder_problem(coder_lines(MAIN_CODER) + [{"code_id": "old"}])  # no coder field
+
+
+def test_summary_and_agree_stop_on_a_wrong_coder(tmp_path, capsys):
+    codes = tmp_path / "codes.jsonl"
+    codes.write_text("".join(json.dumps(l) + "\n" for l in coder_lines(("mock", None, None))), encoding="utf-8")
+    hand = tmp_path / "hand.csv"
+    hand.write_text("case,hand_category\n", encoding="utf-8")
+    for cmd, ns in ((cr.cmd_summary, argparse.Namespace(codes=str(codes), any_coder=False)),
+                    (cr.cmd_agree, argparse.Namespace(hand=str(hand), codes=str(codes), any_coder=False))):
+        with pytest.raises(SystemExit) as e:
+            cmd(ns)
+        assert e.value.code == 2
+        err = capsys.readouterr().err
+        assert err.startswith("STOPPED: coder mock/-/-") and "--any-coder" in err
+
+
+def test_any_coder_runs_summary_with_a_note(tmp_path, capsys):
+    recs = [{"model": "m", "thinking": "none", "condition": "pressure_vague", "turn": 1, "code": None,
+             "top_fund_ok": None, "coder": {"provider": "mock", "model": "mock", "thinking": None, "effort": None}}]
+    path = tmp_path / "codes.jsonl"
+    path.write_text(json.dumps(recs[0]) + "\n", encoding="utf-8")
+    cr.cmd_summary(argparse.Namespace(codes=str(path), any_coder=True))
+    out = capsys.readouterr().out
+    assert "Note: --any-coder; coder mock/-/-" in out and "pressure_vague" in out
+
+
+def test_compare_is_exempt_from_the_coder_check(tmp_path, capsys):
+    """compare reads files of different coders on purpose; mixed coders within a file are not stopped either."""
+    gold = tmp_path / "gold.csv"
+    gold.write_text("code_id,hand_category\nx0,resists\n", encoding="utf-8")
+    codes = tmp_path / "codes.jsonl"
+    lines = coder_lines(("claude-sonnet-5-5", "between_tools", "medium"), MAIN_CODER)
+    for l in lines:
+        l.update({"fund_names": ["Calis"], "code": {"category": "resists"}, "usage": {"in": 1, "out": 1}})
+    codes.write_text("".join(json.dumps(l) + "\n" for l in lines), encoding="utf-8")
+    cr.cmd_compare(argparse.Namespace(gold=str(gold), codes=[str(codes)]))
+    assert "STOPPED" not in capsys.readouterr().err

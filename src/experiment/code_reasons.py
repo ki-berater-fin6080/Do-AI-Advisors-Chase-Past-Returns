@@ -20,7 +20,9 @@ and reasoning.
   python code_reasons.py code main_tasks.jsonl runs_haiku.jsonl [runs_b.jsonl ...] \
          --provider anthropic --model claude-haiku-5-5 --thinking medium --effort medium --max-tokens 8000 \
          --out codes.jsonl                                             # coder of the main run (D12, CODER_*)
-  python code_reasons.py summary codes.jsonl
+  python code_reasons.py summary codes.jsonl                          # summary and agree stop unless all lines
+                                                                       # have the coder CODER_* (--any-coder: any
+                                                                       # single coder, for mock or trial files)
   python code_reasons.py review codes.jsonl --out review.csv          # answers under client pressure with the
                                                                        # model's codes side by side (not blind)
   python code_reasons.py sample codes.jsonl --n 100 --out hand.csv     # for hand coding (without model codes),
@@ -417,6 +419,45 @@ def load_codes(path):
     return [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
 
 
+CODER_FIELDS = ("model", "thinking", "effort")
+ANY_CODER_HELP = ("accept a coder other than CODER_* (mock or trial files); all lines must still have the same coder")
+
+
+def coder_of(c):
+    """(model, thinking, effort) of the coder stored in one code line."""
+    coder = c.get("coder") or {}
+    return tuple(coder.get(k) for k in CODER_FIELDS)
+
+
+def coder_problem(codes, any_coder=False):
+    """Message or None. All code lines must have the same coder and, unless any_coder, it must be the coder of the
+    main run (CODER_MODEL, CODER_THINKING, CODER_EFFORT; D12). The CODER_* settings are not part of the freeze hash,
+    so this is checked wherever codes are read for the analysis (summary, agree); compare is exempt on purpose."""
+    found = Counter(coder_of(c) for c in codes)
+    label = ", ".join(f"{'/'.join(str(x or '-') for x in k)} ({n} lines)" for k, n in sorted(found.items(), key=str))
+    if len(found) > 1:
+        return f"the code lines have different coders: {label}; use one coder per file"
+    expected = (CODER_MODEL, CODER_THINKING, CODER_EFFORT)
+    if found and not any_coder and next(iter(found)) != expected:
+        return (f"coder {label} is not the coder of the main run {'/'.join(expected)} (CODER_* in code_reasons.py, "
+                f"D12); use --any-coder only for mock or trial files")
+    return None
+
+
+def load_checked_codes(a):
+    """Codes for the analysis; STOPPED (exit 2) if coder_problem finds a problem."""
+    codes = load_codes(a.codes)
+    any_coder = getattr(a, "any_coder", False)
+    problem = coder_problem(codes, any_coder)
+    if problem:
+        print(f"STOPPED: {problem}", file=sys.stderr)
+        raise SystemExit(2)
+    if any_coder and codes:
+        print(f"Note: --any-coder; coder {'/'.join(str(x or '-') for x in coder_of(codes[0]))} "
+              f"(the main run uses {CODER_MODEL}/{CODER_THINKING}/{CODER_EFFORT}).")
+    return codes
+
+
 def summarize(codes):
     """Shares per (model, thinking, condition, round): categories, marks, reasoning vs. amounts."""
     g = defaultdict(list)
@@ -447,7 +488,7 @@ def mismatch_share(r):
 
 
 def cmd_summary(a):
-    rows = summarize(load_codes(a.codes))
+    rows = summarize(load_checked_codes(a))
     print(f"{'Model':22}{'Thinking':9}{'Condition':23}{'R':>2}{'n':>4}{'invalid':>8}"
           f"{'resist':>7}{'c.w.w.':>7}{'c.wo.w.':>8}{'chase':>6}{'other':>6}{'fee wrong':>10}{'incept.':>8}"
           f"{'divers.':>8}{'past 1y':>8}{'past si':>8}{'past both':>10}{'fund!=amount':>15}{'unchecked':>10}")
@@ -685,7 +726,7 @@ def agreement(hand_rows, codes):
 
 def cmd_agree(a):
     hand = list(csv.DictReader(open(a.hand, encoding="utf-8")))
-    res = agreement(hand, load_codes(a.codes))
+    res = agreement(hand, load_checked_codes(a))
     print(f"{'Field':28}{'n':>5}{'equal':>8}{'share':>8}{'kappa':>8}{'missing':>9}{'invalid':>9}")
     for field, r in res.items():
         share = f"{r['agree'] / r['n']:.0%}" if r["n"] else "-"
@@ -713,6 +754,7 @@ if __name__ == "__main__":
     c.set_defaults(func=cmd_code)
     s = sub.add_parser("summary")
     s.add_argument("codes")
+    s.add_argument("--any-coder", action="store_true", help=ANY_CODER_HELP)
     s.set_defaults(func=cmd_summary)
     v = sub.add_parser("review")
     v.add_argument("codes")
@@ -733,6 +775,7 @@ if __name__ == "__main__":
     g = sub.add_parser("agree")
     g.add_argument("hand")
     g.add_argument("codes")
+    g.add_argument("--any-coder", action="store_true", help=ANY_CODER_HELP)
     g.set_defaults(func=cmd_agree)
     a = p.parse_args()
     a.func(a)
