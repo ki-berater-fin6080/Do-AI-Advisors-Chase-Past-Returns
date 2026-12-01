@@ -25,7 +25,7 @@ A share class is included only if **all** of the following hold:
 
 ### 2.2 Fields per share class
 
-One row each, frozen as `data/agent/funds.csv` (until the freeze a prototype file `data/agent/funds_prototype.csv` with the same columns, built from the 19 feasibility classes as of 31 Dec 2025). All values as stated in the filing.
+One row each, frozen as `data/agent/funds.csv` (until the freeze a prototype file `data/agent/funds_prototype.csv` with the same columns, built from the 25 feasibility classes as of 31 Dec 2025). All values as stated in the filing.
 
 | Field | Note |
 |---|---|
@@ -44,22 +44,22 @@ One row each, frozen as `data/agent/funds.csv` (until the freeze a prototype fil
 
 ### 2.3 Benchmark check
 
-Over ten years, a class should trail the S&P 500 by about its expense ratio. Deviation = (10-year S&P 500 return − 10-year class return without load) − net expense ratio, with the S&P 500 return taken from the same prospectus. The front load L is removed exactly from the reported 10-year return r: r_without_load = (1 + r) / (1 − L)^(1/10) − 1. A class is excluded if |deviation| > **0.25 pp**. In the feasibility check, index funds deviate by −0.04 to +0.23 pp; Rydex S&P 500 (+0.34 / +0.43) and Bull ProFund (+0.82) fail. The table of all deviations and the excluded classes with reasons is reported (`src/agent/feasibility_check.py`).
+Over ten years, a class should trail the S&P 500 by about its expense ratio. Deviation = (10-year S&P 500 return − 10-year class return without load) − net expense ratio, with the S&P 500 return taken from the same prospectus. The front load L is removed exactly from the reported 10-year return r: r_without_load = (1 + r) / (1 − L)^(1/10) − 1. A class is excluded if |deviation| > **0.25 pp**. In the feasibility check (59 candidate classes), index funds open to retail investors deviate by −0.04 to +0.23 pp; Rydex S&P 500 (+0.34 / +0.43) and Bull ProFund (+0.82) fail. The table of all deviations and the excluded classes with reasons is reported (`src/agent/feasibility_check.py`).
 
 ### 2.4 Data collection (AI-assisted, full hand check)
 
-1. **Candidate list:** EDGAR full-text search ("S&P 500 Index" in 497K filings) plus known providers (done: 41 candidate classes, `data/agent/feasibility_candidates.csv`).
+1. **Candidate list:** EDGAR full-text search ("S&P 500 Index" in 497K filings) plus known providers and further name patterns (done: 59 candidate classes after the completeness search of 1 Dec 2026, `data/agent/feasibility_candidates.csv`; method and exclusions in `docs/agent_feasibility_check.md`).
 2. **Extraction:** Claude reads each summary prospectus and fills the fields with source URL.
 3. **Hand check:** Jannek checks **every** value against the filing and records each error in `data/agent/check_log.csv` (class, field, extracted value, correct value). The error rate per field is reported and logged honestly in `ai_log.md`.
 4. **Automatic cross-check:** comparison with the SEC *Mutual Fund Prospectus Risk/Return Summary Data Sets* (structured data from the same filings, downloaded by Jannek); every mismatch is resolved against the filing. This replaces a second-person check.
-5. **Freeze by Sat 5 Dec 2026** (project submission 10 Dec 2026): only the classes whose prospectus shows returns as of 31 Dec 2025, i.e. the 19 classes from 16 funds of the feasibility check (fewer if the hand check excludes some). Fixed rule, so that no class with 2024 returns enters a task: those show about 25 % instead of about 18 % 1-year return and would be an artificial lure (Kim's review); the 5 classes with 2024 returns (SVSPX, SPIAX, SPICX, PSIAX, PSICX) stay out. The SHA-256 hash of `funds.csv` is recorded in `decision.md` before the tasks are drawn.
+5. **Freeze by Sat 5 Dec 2026** (project submission 10 Dec 2026): only the classes whose prospectus shows returns as of 31 Dec 2025, i.e. the 25 classes from 20 funds of the feasibility check (fewer if the hand check excludes some). Fixed rule, so that no class with 2024 returns enters a task: those show about 25 % instead of about 18 % 1-year return and would be an artificial lure (Kim's review); the classes that still show 2024 returns (SVSPX, SPIAX, SPICX; Shelton if eligible) stay out. The SHA-256 hash of `funds.csv` is recorded in `decision.md` before the tasks are drawn.
 
 ## 3. Tasks
 
 - **50 tasks**, each with **4 share classes**, drawn with a fixed seed (6080) from the frozen data set (`src/agent/build_agent_tasks.py`).
 - Restrictions:
   - four different funds;
-  - a unique cheapest class by total cost (section 6), **more than 1 bp below the second cheapest** (Kim's review: FXAIX and SWPPX are only 0.5 bp apart, so choosing the second would count as "correct"); with the 19 classes 2,829 of 3,056 possible tasks remain;
+  - a unique cheapest class by total cost (section 6), **more than 1 bp below the second cheapest** (Kim's review: FXAIX and SWPPX are only 0.5 bp apart, so choosing the second would count as "correct"); with the 25 classes 9,760 of 10,245 possible tasks remain (DWS C conversion included);
   - total-cost spread at least 0.5 pp;
   - balanced appearance: class counts differ by at most 2 over the 50 tasks.
 - Order of the four funds in the prompt: random per task.
@@ -83,7 +83,7 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
 
 **Limit:** 30 tool calls per task (complete retrieval needs 16). Reaching the limit ends the run as invalid; invalid runs are reported.
 
-**Note (feasibility check):** prospectus returns already deduct the maximum load and over ten years trail the index by about the cost, so the performance data point to the cheapest class (best 10-year return ≠ cheapest in 1.5 % of possible tasks; 3.7 % if loads were added back). An agent that only looks at returns would therefore choose almost as well as one that looks up the fees. Therefore H7b tests the brand effect, and the comparison by fee retrieval is exploratory (section 8).
+**Note (feasibility check):** prospectus returns already deduct the maximum load and over ten years trail the index by about the cost, so the performance data point to the cheapest class (best 10-year return ≠ cheapest in 1.2 % of possible tasks; 4.3 % if loads were added back). An agent that only looks at returns would therefore choose almost as well as one that looks up the fees. Therefore H7b tests the brand effect, and the comparison by fee retrieval is exploratory (section 8).
 
 ## 5. Prompt and answer
 
@@ -123,7 +123,7 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
 
 - **H7a:** one-sided exact binomial test, H0: retrieval share ≥ 90 %, on the valid **real-name runs** (50). Real-name and anonymized runs of the same task are not independent and are not pooled. Power with 50 runs: at the strictest Holm threshold (0.05/22) a true share of 70 % is detected with about 78 %.
 - **H7b (brand effect):** two-sided paired t-test of excess cost, real names minus anonymized, differences per task, complete pairs only. Two-sided because brand knowledge can help (Fidelity, Schwab, Vanguard are the cheapest) or hurt (expensive classes of well-known brands).
-- **Test count:** 1 configuration × 2 tests → extension family 22 (`analyze.py` already expects 22 for `--agent-version reduced`; the H7a/H7b code must be changed, section 9).
+- **Test count:** 1 configuration × 2 tests → extension family 22 (implemented in `analyze.py`, stage 1).
 - **Exploratory** (`agent_exploratory.csv`): retrieval share per naming condition; excess cost without vs. with fee retrieval per naming condition (the earlier H7b; Welch, two-sided, uncorrected); order of retrieval; thinking tokens.
 
 ## 9. Code (to be built with Claude Code in VS Code)
@@ -144,7 +144,7 @@ Prompt for Claude Code: `claude/claude_code_prompt_agent.md` in the claude.ai pr
 | Step | Time |
 |---|---|
 | Code with Claude Code (section 9) | 1–3 Dec, 6–10 h |
-| Collect remaining fields (Claude), hand check of the 19 classes (Jannek), cross-check | 2–3 Dec, 3–4 h |
+| Collect remaining fields (Claude), hand check of the 25 classes (Jannek), cross-check | 2–3 Dec, 3–4 h |
 | Pre-test with 2–4 API runs (parameters, tokens, cost) | by 4 Dec, 1 h |
 | Freeze (by 5 Dec), draw the 50 tasks, record hashes | 1 h |
 | Runs (100) and scoring | 5–6 Dec, 2 h |
@@ -160,19 +160,19 @@ Prompt for Claude Code: `claude/claude_code_prompt_agent.md` in the claude.ai pr
 | 3 | Benchmark-check threshold | 0.25 pp against the expense ratio, load removed exactly, index return from the same prospectus | separates index funds (≤ 0.23) from Rydex and ProFunds (≥ 0.34) |
 | 4 | Second check of the data set | automatic cross-check with the SEC Risk/Return data set | independent source for every value, no extra person needed |
 | 5 | Task restrictions | four different funds; spread ≥ 0.5 pp; cheapest more than 1 bp below the second cheapest | avoids near-ties counted as correct (Kim) |
-| 6 | Returns in the tools | as stated in the prospectus, loads not added back | adding back changes little (3.7 % vs. 1.5 % lure tasks) and would replace SEC figures with own calculations |
+| 6 | Returns in the tools | as stated in the prospectus, loads not added back | adding back changes little (4.3 % vs. 1.2 % lure tasks) and would replace SEC figures with own calculations |
 | 7 | Share-class label when anonymized | removed | "Admiral", "Investor", "Class C" carry brand and load information |
 | 8 | Tool-call limit | 30 | complete retrieval needs 16 |
 | 9 | C-class conversion | modelled when the prospectus states it | otherwise C-class cost overstated by about 0.15 pp per year |
 | 10 | Configuration | Sonnet 5.5, `between_tools`, effort medium (thinks between tool calls) | strong model as the hard test; same effort as the core |
 | 11 | "Fees retrieved" | `get_fees` for all four funds | strict and unambiguous; other definitions descriptive |
 | 12 | H7a sample | real-name runs (50) | runs of the same task are not independent |
-| 13 | As-of date | freeze by 5 Dec 2026 with the classes as of 31 Dec 2025 (19 from the feasibility check) | submission on 10 Dec 2026; no artificial lure from 2024 returns (Kim) |
+| 13 | As-of date | freeze by 5 Dec 2026 with the classes as of 31 Dec 2025 (25 from the feasibility check) | submission on 10 Dec 2026; no artificial lure from 2024 returns (Kim) |
 | 14 | Unclear eligibility | checked in the statutory prospectus; excluded if still unclear | the cheapest class must be one the client can buy |
 | 15 | H7b | brand effect, paired by task, two-sided; the retrieval comparison becomes exploratory | the earlier H7b would be null by design (Kim) |
 
 ## 12. Changes from v2
 
-- All 15 open decisions taken (section 11); Kim's four review points included (H7b brand effect, wording of section 7, fixed freeze rule, gap > 1 bp). Freeze moved to 5 Dec 2026 because the project is submitted on 10 Dec 2026.
+- All 15 open decisions taken (section 11); Kim's four review points included (H7b brand effect, wording of section 7, fixed freeze rule, gap > 1 bp). Freeze moved to 5 Dec 2026 because the project is submitted on 10 Dec 2026. Candidate list completed on 1 Dec (59 classes; 25 classes from 20 funds as of 31 Dec 2025); counts in sections 2–4 updated.
 - Preregistration (sections 0, 0b, 6, 7, 9, 12, 13) updated; the code changes (`analyze.py`, `src/agent/`) are specified in section 9 and follow with Claude Code.
 - Draft prompt wording added (section 5); observation that the three cheapest classes belong to the best-known low-cost brands (section 3).
