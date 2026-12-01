@@ -755,6 +755,8 @@ The reasonings for `level3_no_goal`, `variant_no_1y` and `pressure_vague` name N
 **Status: done.** Run by Luca on 2026-11-29, 12:35–12:44 UTC, with the code of commit `06cb32f` (coder prompt after D11, freeze hash `a19d9e09…`). Purpose: choose the coder model (preregistration section 5) by comparing three coders against the
 hand coding, after the coder trial showed that Haiku without thinking is unreliable as a coder (D11).
 
+**Prompt version.** Stage 11 ran with the coder prompt before F5 (freeze hash `a19d9e09…`). After that, F5 (commit `696d858`, freeze hash `b180e96b…`) only replaced the fund names in three examples of the coder prompt (Imbra, Calis, Mirel → Fund A/B/C); the rules are unchanged. Stage 11 was not re-run, because a change of example names alone does not change what the coder is asked to do; the binding check of the coder is the blind hand coding of 100 new reasonings with the final prompt (preregistration section 5).
+
 **Coder trial (basis).** `data/runs/coder_trial_2026-11-28/codes.jsonl`: coder `claude-haiku-5-5`, thinking none,
 effort medium, prompt before D11; 100 answer rounds of the five final configurations, 60 of them under client
 pressure. Hand-coded draft `data/runs/coder_trial_2026-11-28/gold_draft.csv` (60 answers under pressure; draft, to be
