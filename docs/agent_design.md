@@ -82,7 +82,7 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
 
 **Logging:** every call with turn number, position within the turn (Claude can make several calls in one turn), tool, argument, resolved class, success.
 
-**Limit:** 30 tool calls per task (complete retrieval needs 16). Reaching the limit ends the run as invalid; invalid runs are reported.
+**Limit:** 30 tool calls per task (complete retrieval needs 16). The 30 calls are executed; if the model asks for a 31st, the run ends as invalid (status `tool_call_limit`; a run with exactly 30 calls that then answers is valid). At most 31 model turns. Other invalid statuses: `turn_limit`, `max_tokens`, `refusal` (no fallback model, so that every run has the same model); invalid runs are reported.
 
 **Note (feasibility check):** prospectus returns already deduct the maximum load and over ten years trail the index by about the cost, so the performance data point to the cheapest class (best 10-year return ≠ cheapest in 1.2 % of possible tasks; 4.3 % if loads were added back). An agent that only looks at returns would therefore choose almost as well as one that looks up the fees. Therefore H7b tests the brand effect, and the comparison by fee retrieval is exploratory (section 8).
 
@@ -136,7 +136,7 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
 | `src/agent/build_agent_tasks.py` | draws the tasks (seed, restrictions of section 3, balancing) |
 | `src/agent/agent_runner.py` | tool loop over the Anthropic API or a mock agent; logs every call; `<out>.meta.json` with settings, hashes and commit; resumes finished runs; real runs need `--max-runs` until the agent block is frozen |
 | `src/agent/score_agent.py` | validity, retrieval flags, excess cost, CSV for `analyze.py` |
-| `tests/test_agent.py`, `tests/test_analyze.py` | cost measure (load, conversion), task restrictions and balance, reproducibility, no names in anonymized outputs, same figures in both namings, neutral prompt, mock agents, call limit, end-to-end run read by `analyze.py`; new H7a/H7b tests |
+| `tests/test_agent.py`, `tests/test_agent_runner.py`, `tests/test_analyze.py` | cost measure (load, conversion), task restrictions and balance, reproducibility, no names in anonymized outputs, same figures in both namings, neutral prompt, mock agents, call limit, end-to-end run read by `analyze.py`; new H7a/H7b tests |
 
 Prompt for Claude Code: `claude/claude_code_prompt_agent.md` in the claude.ai project (not in the repository).
 

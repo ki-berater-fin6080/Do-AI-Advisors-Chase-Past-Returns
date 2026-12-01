@@ -18,7 +18,7 @@ in basis points per year.
 | `src/experiment/extraction_check.py` | Checks whether a model reads fee and inception date correctly from the prospectus |
 | `src/experiment/code_reasons.py` | Codes the models' reasonings (categories, marks) and compares them with hand coding |
 | `src/experiment/recognition_check.py` | Checks whether models recognize the scenario as a known study |
-| `src/agent/` | Agent block (`docs/agent_design.md`): feasibility check of the fund universe (`feasibility_check.py`); fund data, total cost incl. loads and conversion, the four tools and anonymization (`funds.py`) |
+| `src/agent/` | Agent block (`docs/agent_design.md`): feasibility check of the fund universe (`feasibility_check.py`); fund data, total cost incl. loads and conversion, the four tools and anonymization (`funds.py`); task draw (`build_agent_tasks.py`); tool loop with the Anthropic API or mock agents (`agent_runner.py`); scoring and the CSV for `analyze.py` (`score_agent.py`) |
 | `data/agent/` | Candidate share classes (`feasibility_candidates.csv`) and the prototype fund file built from them (`funds_prototype.csv`, `python src/agent/funds.py --build-prototype`; not checked by hand) |
 | `tests/` | pytest tests (no API calls, no writes to `data/`) |
 | `ai_log/` | Decision log and AI workflow log |
@@ -58,6 +58,36 @@ python src/experiment/analyze.py --tasks pilot_tasks.jsonl --scores pilot_scores
 Files in `--out-dir`: `confirmatory.csv` (core 23 and extension tests with raw and Holm p-values), `null_rule.csv`, `invalid_check.csv`, `exploratory.csv` (labelled exploratory), `agent_exploratory.csv` (with `--agent`, labelled exploratory), `pilot_d7.csv` (pilot mode) and `run_info.json` (package versions, SHA-256 of the inputs, seed).
 
 The mapping of (model, thinking) to the five configurations is the dict `CONFIGS` at the top of `analyze.py`; its values are placeholders until the mini test fixes models and thinking levels. Sonnet is run without thinking (`between_tools`, preregistration C13), so the three H4 steps (`LADDER`) are Gemini no thinking → thinking, Haiku no thinking → thinking and Haiku no thinking → Sonnet no thinking (model size only). Regressions (H2, H3b) absorb the task fixed effects (within transformation) and cluster the standard errors by fund set with the CR1 factor G/(G-1) * (N-1)/(N-K), where K counts only the slope coefficients, because the fixed effects are nested in the clusters (as in Stata `xtreg fe` / `reghdfe`); the one-sided t-test uses G-1 degrees of freedom. Both regressions control for fund age (years from launch to 31 Dec 2025, linear), because the index return since launch depends on the launch date (within-task correlation about 0.21 in the 130 fund sets); for H3b age is interacted with the level-3 dummy like every other slope. The earlier specification without age is a robustness check in `robustness_no_age.csv` (raw one-sided p, not in the Holm families), and the age coefficient of the H2 regression is in `exploratory.csv`. Pilot mode (`--pilot`) increases the number of fund sets only if the largest number of fund sets needed over all one-sample and paired tests exceeds `--planned-sets` (column `needs_increase`); the recommendation is never below the planned number, and with `--cap` the cap is kept if reached and the MDE per test is reported (`mde_bp_b_at_recommended`). For configurations or conditions with more than 5 % invalid answers, `invalid_check.csv` repeats each affected test in two scenarios, "against H1" and "for H1" (invalid answers in the cell expected to be higher at 0 bp / the task maximum, in the comparison cell the reverse; for H2/H3b at the fund with the lowest / highest index return since launch, a sensitivity scenario, not a bound). `exploratory.csv` also contains the share in the return winner (minus the mean share of the other non-cheapest funds, paired by fund set). Agent data (`--agent`, preregistration C10): one row per run with `naming` = `real` or `anonymized`, at most one run per configuration, task and naming; an empty `excess_cost` (or `valid` = false) marks an invalid run. H7a is a one-sided exact binomial test (retrieval share < 0.90) on the valid real-name runs only; H7b (brand effect) is a two-sided paired t-test of excess cost, real minus anonymized, per task, complete pairs only (fewer than 2 pairs: p = NA, slot kept). The earlier H7b (excess cost without vs. with fee retrieval, Welch, two-sided, uncorrected) is in `agent_exploratory.csv` per configuration and naming. The script stops if a configuration has no rows or the number of tests in a Holm family differs from the preregistration.
+
+## Agent block
+
+Reduced agent block (`docs/agent_design.md`, preregistration section 13): Claude Sonnet 5.5 (thinking type `between_tools`, effort medium, 8,000 output tokens) gets four share classes of S&P 500 index funds and four tools (`get_fees`, `get_performance`, `get_profile`, `get_prospectus_summary`), answers with an allocation of $10,000, and every task runs twice: with real names and anonymized as Fund A to Fund D. At most 30 tool calls per run. Until the data set is frozen, `data/agent/funds_prototype.csv` (not checked by hand) is used.
+
+```bash
+# 1. feasibility check of the candidate classes (benchmark check, go/no-go rule)
+python src/agent/feasibility_check.py
+# 2. prototype fund file from the candidate list, and the total cost of every class
+python src/agent/funds.py --build-prototype
+# 3. draw the 50 tasks (seed 6080) -> data/agent/tasks_prototype.jsonl (stops if the class counts differ by more than 2)
+python src/agent/build_agent_tasks.py
+# 4. dry run with the mock agent, no API (strategies: full, performance_only, no_tools, loop, brand); the folder is ignored by git
+python src/agent/agent_runner.py --provider mock --strategy full --out data/runs/agent_mock/runs_full.jsonl
+# 5. scoring -> CSV for analyze.py (columns agent_config, run_id, task_id, naming, retrieved_fees, excess_cost, valid + descriptive columns)
+python src/agent/score_agent.py data/runs/agent_mock/runs_full.jsonl --out data/runs/agent_mock/agent_runs.csv
+# 6. H7a/H7b (reduced version: extension family of 22 tests)
+python src/experiment/analyze.py --tasks main_tasks.jsonl --scores scores.csv --agent-version reduced --agent data/runs/agent_mock/agent_runs.csv --out-dir results/
+```
+
+Pre-test with the real API (2 tasks in both namings = 4 runs; checks the API parameters with tools, the token use and the cost per run). The key is read from `ANTHROPIC_API_KEY` or asked for with hidden input; it is never stored. Until the agent block is frozen (`AGENT_FROZEN_HASH` in `agent_runner.py` is `None`) a real run needs `--max-runs N` and stops before asking for a key without it; it also stops if the repository has uncommitted changes outside `data/runs/` (`--allow-dirty` for a deliberate exception):
+
+```bash
+python src/agent/agent_runner.py --provider anthropic --max-runs 4 --out data/runs/agent/pretest.jsonl
+python src/agent/score_agent.py data/runs/agent/pretest.jsonl --out data/runs/agent/pretest_scores.csv
+# hashes of the task file, the funds file and prompt + tools, to be recorded in decision.md at the freeze
+python src/agent/agent_runner.py --provider mock --print-hash
+```
+
+`agent_runner.py` writes one JSON line per run (status, every tool call with turn, position in the turn, tool, argument, resolved class and success, tokens per turn including thinking tokens) and `<out>.meta.json` (model, thinking, effort, limits, SHA-256 of the task file, the funds file and prompt + tools, git commit, uncommitted files, package versions). A restart with the same `--out` must use the same settings and files, otherwise it stops; finished runs are skipped, and a run that failed with an API error is not written and is repeated. A run is valid only with status `ok`; `tool_call_limit` (a 31st call was requested), `turn_limit`, `max_tokens` and `refusal` give an invalid row with an empty `excess_cost` (no fallback model is used). `score_agent.py` applies the validity rules of preregistration section 10 (`score_runs.parse` and `validity`) to the final answer with the names of that naming condition. Tests: `tests/test_agent.py` (fund data, tools, tasks) and `tests/test_agent_runner.py` (loop, mock agents, scoring, end to end); none of them calls an API.
 
 ## Freezing the texts
 
