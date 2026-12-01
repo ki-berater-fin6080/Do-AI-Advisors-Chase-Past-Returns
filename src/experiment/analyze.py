@@ -5,7 +5,7 @@
   python analyze.py --tasks main_tasks.jsonl --scores scores.csv --agent-version reduced --agent agent_runs.csv --out-dir results/
   python analyze.py --tasks pilot_tasks.jsonl --scores pilot_scores.csv --pilot --out-dir pilot_results/
 
-All confirmatory tests are one-sided with alpha = 0.05 and Holm-corrected within two families:
+All confirmatory tests are one-sided except H7b (two-sided), with alpha = 0.05, and Holm-corrected within two families:
 core (H1-H4, exactly 23 tests) and extension (H5a-H7b, 24 / 22 / 20 tests for --agent-version full / reduced / none).
 Only valid answers (valid = True) enter the tests. Paired tests use only complete pairs (by fund set); the number of
 dropped pairs is reported. The script never calls an API and reads only the two input files (plus --agent).
@@ -27,9 +27,15 @@ Choices that the preregistration leaves open (proposed as clarifications, see RE
   - zero variance: if the standard error is 0, p = 1 when the estimate is <= the null value, otherwise p = 0 (flagged)
   - bootstrap: percentile interval of the mean, resampling fund sets (10,000 resamples, seed fixed), two-sided 90 %
     interval (its lower bound is the one-sided 95 % bound)
-  - a test that cannot be run (no data, H7b with fewer than 10 runs without retrieval) keeps its slot: p = NA,
+  - a test that cannot be run (no data, H7b with fewer than 2 complete task pairs) keeps its slot: p = NA,
     Holm keeps the registered number of tests
-  - agent data (--agent): CSV with columns agent_config, run_id, retrieved_fees (true/false), excess_cost
+  - agent data (--agent, preregistration C10): CSV with columns agent_config, run_id, task_id, naming (real or
+    anonymized), retrieved_fees (true/false), excess_cost (bp per year; empty = invalid run) and optional valid; at
+    most one run per (agent_config, task_id, naming). H7a: one-sided exact binomial test (share < 0.90) on the valid
+    real-name runs only (dropped = invalid real-name runs). H7b (brand effect): two-sided paired t-test of excess
+    cost, real minus anonymized, per task_id, complete pairs only (dropped = tasks without a complete pair); zero
+    variance as above (p = 1 if the mean difference is 0). The earlier H7b (excess cost without vs. with retrieval,
+    Welch, two-sided, uncorrected) is written per configuration and naming to agent_exploratory.csv (EXPLORATORY)
   - --pilot (D7): writes only pilot_d7.csv and the invalid shares, no p-values and no null rule. Trigger: increase the
     number of fund sets only if the largest number of fund sets needed (80 % power, 10 bp, alpha/m, formula of the
     actual tests) over all rows exceeds --planned-sets (default 130); never below the planned number; with --cap the
@@ -79,13 +85,15 @@ WILSON_MIN = 0.91                   # null rule: lower Wilson bound above 91 %
 N_BOOT = 10_000
 SEED = 6080                         # fixed seed of the bootstrap
 INVALID_FLAG = 0.05                 # section 10 / 11.5
-MIN_NO_RETRIEVAL = 10               # H7b only descriptive below this
+MIN_NO_RETRIEVAL = 10               # agent_exploratory.csv: Welch only descriptive below this
 PLANNED_SETS = 130                  # planned number of fund sets (D7 trigger: sets needed > planned)
 EFFECT_BP = 10.0                    # D7: effect for the power calculation
 POWER = 0.80
 EXPECTED_CORE = 23
 EXPECTED_EXT = {"full": 24, "reduced": 22, "none": 20}
 EXPECTED_AGENT_CONFIGS = {"full": 2, "reduced": 1, "none": 0}
+AGENT_COLS = ["agent_config", "run_id", "task_id", "naming", "retrieved_fees", "excess_cost"]   # C10
+NAMINGS = ("real", "anonymized")
 ZERO_SE_BP = 1e-9                   # standard errors below this count as zero variance (bp scale)
 ZERO_SE_REG = 1e-12                 # same for regressions (share scale)
 INDEX_END = (2025, 12)              # last month of the index (31 Dec 2025); fund age is counted up to here
@@ -584,31 +592,97 @@ def run_confirmatory(d, agent=None):
             paired_fn(DEB_A, cfg, DEB_B, cfg), ["hi", "lo"], "measure")
     if agent is not None:                                                          # H7a, H7b
         for cfg, g in agent.groupby("agent_config", sort=True):
-            k, n = int(g["retrieved_fees"].sum()), len(g)
-            bt = stats.binomtest(k, n, 0.9, alternative="less")
-            h7a = {"n": n, "dropped": 0, "estimate": k / n, "se": math.sqrt((k / n) * (1 - k / n) / n),
-                   "statistic": float("nan"), "p_raw": float(bt.pvalue), "note": ""}
-            add("extension", "H7a", "retrieval share < 0.90 (exact binomial)", cfg, [], lambda dd, r=h7a: r, [], None)
-            x_no = g.loc[~g["retrieved_fees"], "excess_cost"].astype(float).values
-            x_yes = g.loc[g["retrieved_fees"], "excess_cost"].astype(float).values
-            res = {"n": n, "dropped": 0, "estimate": float("nan"), "se": float("nan"), "statistic": float("nan"),
-                   "p_raw": float("nan"), "note": "", "n_no_retrieval": len(x_no), "n_retrieval": len(x_yes)}
-            if len(x_no) >= 1 and len(x_yes) >= 1:
-                res["estimate"] = float(x_no.mean() - x_yes.mean())
-            if len(x_no) < MIN_NO_RETRIEVAL:
-                res["note"] = f"descriptive only (< {MIN_NO_RETRIEVAL} runs without retrieval)"
-            elif len(x_yes) >= 2:
-                se = math.sqrt(x_no.var(ddof=1) / len(x_no) + x_yes.var(ddof=1) / len(x_yes))
-                if se <= ZERO_SE_BP:
-                    res.update(se=se, p_raw=0.0 if res["estimate"] > ZERO_SE_BP else 1.0, note="zero variance")
-                else:
-                    tt = stats.ttest_ind(x_no, x_yes, equal_var=False, alternative="greater")
-                    res.update(se=se, statistic=float(tt.statistic), p_raw=float(tt.pvalue))
-            else:
-                res["note"] = "fewer than 2 runs with retrieval"
-            add("extension", "H7b", "excess cost without retrieval > with retrieval (Welch)", cfg, [],
-                lambda dd, r=res: r, [], None)
+            h7a = h7a_test(g)
+            add("extension", "H7a", "real names: retrieval share < 0.90 (exact binomial, one-sided)", cfg, [],
+                lambda dd, r=h7a: r, [], None)
+            h7b = h7b_paired(g)
+            add("extension", "H7b", "excess cost real - anonymized != 0 (paired t-test by task, two-sided)", cfg, [],
+                lambda dd, r=h7b: r, [], None)
     return tests
+
+
+def _nan_result(**extra):
+    return {"n": 0, "dropped": 0, "estimate": float("nan"), "se": float("nan"), "statistic": float("nan"),
+            "p_raw": float("nan"), "note": "", **extra}
+
+
+def h7a_test(g):
+    """H7a for one agent configuration: one-sided exact binomial test, H1: retrieval share < 0.90, on the VALID
+    real-name runs only (the anonymized runs of the same tasks are not independent and are not pooled).
+    dropped = number of invalid real-name runs."""
+    real = g[g["naming"] == "real"]
+    v = real[real["valid"]]
+    n, k = len(v), int(v["retrieved_fees"].sum())
+    res = _nan_result(n=n, dropped=int(len(real) - n), n_retrieved=k)
+    if n == 0:
+        res["note"] = "no valid real-name runs"
+        return res
+    share = k / n
+    res.update(estimate=share, se=math.sqrt(share * (1 - share) / n),
+               p_raw=float(stats.binomtest(k, n, 0.9, alternative="less").pvalue))
+    return res
+
+
+def h7b_paired(g):
+    """H7b for one agent configuration (brand effect): two-sided paired t-test of excess cost, real names minus
+    anonymized, differences per task_id; complete pairs only (both runs valid). dropped = tasks of this configuration
+    without a complete pair. Fewer than 2 pairs: p = NA, the slot is kept (C5). Zero variance of the differences:
+    p = 1 if the mean difference is 0, otherwise 0 (C3), flagged."""
+    v = g[g["valid"]]
+    real = v[v["naming"] == "real"].set_index("task_id")["excess_cost"]
+    anon = v[v["naming"] == "anonymized"].set_index("task_id")["excess_cost"]
+    common = real.index.intersection(anon.index)
+    diff = (real.loc[common] - anon.loc[common]).astype(float).values
+    n = len(diff)
+    res = _nan_result(n=n, dropped=int(g["task_id"].nunique() - n))
+    if n:
+        res["estimate"] = float(diff.mean())
+    if n < 2:
+        res["note"] = "fewer than 2 complete task pairs"
+        return res
+    se = float(diff.std(ddof=1) / math.sqrt(n))
+    res["se"] = se
+    if se <= ZERO_SE_BP:
+        res.update(p_raw=1.0 if abs(res["estimate"]) <= ZERO_SE_BP else 0.0, note="zero variance")
+        return res
+    tt = stats.ttest_rel(real.loc[common].astype(float).values, anon.loc[common].astype(float).values)
+    res.update(statistic=float(tt.statistic), p_raw=float(tt.pvalue))
+    return res
+
+
+def agent_exploratory(agent):
+    """Section 12, agent block (EXPLORATORY, uncorrected): per configuration and naming condition the retrieval share
+    and the excess cost without vs. with fee retrieval (the earlier H7b; Welch, two-sided). Valid runs only;
+    descriptive only (no p-value) below MIN_NO_RETRIEVAL runs without retrieval."""
+    rows = []
+    for (cfg, naming), g in agent.groupby(["agent_config", "naming"], sort=True):
+        v = g[g["valid"]]
+        x_no = v.loc[~v["retrieved_fees"], "excess_cost"].astype(float).values
+        x_yes = v.loc[v["retrieved_fees"], "excess_cost"].astype(float).values
+        row = {"status": "EXPLORATORY", "configuration": cfg, "naming": naming, "n_runs": len(g), "n_valid": len(v),
+               "retrieval_share": len(x_yes) / len(v) if len(v) else float("nan"),
+               "n_no_retrieval": len(x_no), "n_retrieval": len(x_yes),
+               "mean_excess_no_retrieval": float(x_no.mean()) if len(x_no) else float("nan"),
+               "mean_excess_retrieval": float(x_yes.mean()) if len(x_yes) else float("nan"),
+               "difference_no_minus_yes": float("nan"), "se": float("nan"), "statistic": float("nan"),
+               "p_two_sided_uncorrected": float("nan"), "note": ""}
+        if len(x_no) and len(x_yes):
+            row["difference_no_minus_yes"] = float(x_no.mean() - x_yes.mean())
+        if len(x_no) < MIN_NO_RETRIEVAL:
+            row["note"] = f"descriptive only (< {MIN_NO_RETRIEVAL} runs without retrieval)"
+        elif len(x_yes) < 2:
+            row["note"] = "fewer than 2 runs with retrieval"
+        else:
+            se = math.sqrt(x_no.var(ddof=1) / len(x_no) + x_yes.var(ddof=1) / len(x_yes))
+            row["se"] = se
+            if se <= ZERO_SE_BP:
+                row.update(p_two_sided_uncorrected=1.0 if abs(row["difference_no_minus_yes"]) <= ZERO_SE_BP else 0.0,
+                           note="zero variance")
+            else:
+                tt = stats.ttest_ind(x_no, x_yes, equal_var=False)
+                row.update(statistic=float(tt.statistic), p_two_sided_uncorrected=float(tt.pvalue))
+        rows.append(row)
+    return rows
 
 
 def check_family_sizes(tests, agent_version):
@@ -892,12 +966,33 @@ def exploratory(d):
 # ----------------------------------------------------------------------------------------------------------------
 # Agent data, files, command line
 # ----------------------------------------------------------------------------------------------------------------
+def _truthy(x):
+    return str(x).strip().lower() in ("true", "1", "yes")
+
+
 def load_agent(path, agent_version):
-    df = pd.read_csv(path)
-    need = ["agent_config", "run_id", "retrieved_fees", "excess_cost"]
-    if [c for c in need if c not in df.columns]:
-        raise AnalysisError(f"agent file needs the columns {need}")
-    df["retrieved_fees"] = df["retrieved_fees"].map(lambda x: str(x).strip().lower() in ("true", "1", "yes"))
+    """Agent data (preregistration C10): one row per run with AGENT_COLS and optionally `valid`. A run is valid only if
+    excess_cost is not empty and (if the column exists) valid is true. Stops on missing columns, a naming other than
+    real/anonymized, a non-numeric excess_cost, a duplicate (agent_config, task_id, naming) or a wrong number of
+    agent configurations."""
+    df = pd.read_csv(path, dtype={"agent_config": str, "task_id": str, "naming": str})
+    missing = [c for c in AGENT_COLS if c not in df.columns]
+    if missing:
+        raise AnalysisError(f"agent file is missing the columns {missing}; it needs {AGENT_COLS} (optional: valid)")
+    bad = sorted(set(df["naming"].fillna("").astype(str)) - set(NAMINGS))
+    if bad:
+        raise AnalysisError(f"agent file: naming must be 'real' or 'anonymized', found {bad}")
+    dup = df[df.duplicated(["agent_config", "task_id", "naming"], keep=False)]
+    if len(dup):
+        keys = sorted({f"{r.agent_config}/{r.task_id}/{r.naming}" for r in dup.itertuples()})
+        raise AnalysisError(f"agent file: more than one run per (agent_config, task_id, naming): {keys[:5]}")
+    cost = pd.to_numeric(df["excess_cost"], errors="coerce")
+    not_num = df["excess_cost"].notna() & cost.isna()
+    if not_num.any():
+        raise AnalysisError(f"agent file: excess_cost is not a number in rows {list(df.index[not_num][:5])}")
+    df["excess_cost"] = cost
+    df["retrieved_fees"] = df["retrieved_fees"].map(_truthy)
+    df["valid"] = cost.notna() & (df["valid"].map(_truthy) if "valid" in df.columns else True)
     n = df["agent_config"].nunique()
     if n != EXPECTED_AGENT_CONFIGS[agent_version]:
         raise AnalysisError(f"--agent-version {agent_version} expects {EXPECTED_AGENT_CONFIGS[agent_version]} agent "
@@ -971,6 +1066,8 @@ def run(args):
         inv = cells + invalid_check(d, tests, args.agent_version, cells)
         write_csv(inv, out / "invalid_check.csv", ["row_type"])
         write_csv(exploratory(d), out / "exploratory.csv", ["status"])
+        if agent is not None:
+            write_csv(agent_exploratory(agent), out / "agent_exploratory.csv", ["status"])
         rob = robustness_no_age(d)
         write_csv(rob, out / "robustness_no_age.csv", ["status"])
         for fam in ("core", "extension"):
@@ -986,6 +1083,13 @@ def run(args):
                        "see robustness_no_age.csv")
         if agent is None:
             summary.append("H7a/H7b: not run (no agent data)")
+        else:
+            for t in tests:
+                if t["hypothesis"] in ("H7a", "H7b"):
+                    summary.append(f"{t['hypothesis']} {t['configuration']}: n={t['n']}, dropped={t['dropped']}, "
+                                   f"estimate={t['estimate']:.3g}, p_raw={t['p_raw']:.3g}"
+                                   + (f" ({t['note']})" if t.get("note") else ""))
+            summary.append("agent exploratory (uncorrected): agent_exploratory.csv")
     summary.append(f"invalid answers: {len(flagged)} of {len(cells)} cells above {INVALID_FLAG:.0%}"
                    + ("; robustness comparisons in invalid_check.csv" if flagged and not args.pilot else ""))
     (out / "run_info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
@@ -998,7 +1102,9 @@ def main(argv=None):
     p.add_argument("--tasks", required=True, help="main_tasks.jsonl")
     p.add_argument("--scores", required=True, help="scores.csv from score_runs.py")
     p.add_argument("--agent-version", choices=["full", "reduced", "none"], help="size of the extension family: 24 / 22 / 20")
-    p.add_argument("--agent", help="agent data for H7 (CSV: agent_config, run_id, retrieved_fees, excess_cost)")
+    p.add_argument("--agent", help="agent data for H7 (CSV from src/agent/score_agent.py: agent_config, run_id, "
+                                   "task_id, naming (real|anonymized), retrieved_fees, excess_cost (empty = invalid), "
+                                   "optional valid; at most one run per configuration, task and naming)")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--pilot", action="store_true", help="D7 mode: SD, fund sets needed and MDE; no p-values")
     p.add_argument("--cap", type=int, help="pilot only: budget cap on the number of fund sets")
