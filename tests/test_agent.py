@@ -197,3 +197,143 @@ def test_conversion_text(fd):
     assert real == "converts to Class A of the same fund (net expense ratio 0.54%) after 8 years"
     assert anon == "converts to another share class of the same fund (net expense ratio 0.54%) after 8 years"
     assert json.loads(call(fd, "get_fees", four_with(fd, "OEICX"), "real")[0])["conversion_feature"] == "none stated"
+
+
+# ================================================================ Stage 3: tasks
+import itertools  # noqa: E402
+
+import build_agent_tasks as B  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def drawn(fd, tmp_path_factory):
+    tasks, counts = B.build_tasks(fd)
+    return tasks, counts
+
+
+def test_valid_set_count_matches_independent_count(fd):
+    """Independent brute force (no use of task_problem) for the number of valid class sets."""
+    n = 0
+    for c in itertools.combinations(fd.values(), 4):
+        if len({r["provider"] for r in c}) < 4:
+            continue
+        cost = sorted(r["total_cost_pct"] for r in c)
+        if cost[-1] - cost[0] >= 0.5 - 1e-9 and cost[1] - cost[0] > 0.01 + 1e-9:
+            n += 1
+    assert len(B.valid_sets(fd)) == n and n > 0
+
+
+def test_tasks_restrictions(fd, drawn):
+    tasks, counts = drawn
+    assert len(tasks) == B.N_TASKS == 50
+    assert [t["task_id"] for t in tasks] == [f"A{i:03d}" for i in range(1, 51)]
+    seen = set()
+    for t in tasks:
+        assert B.check_task(t, fd) is None, t["task_id"]
+        ids = t["class_ids"]
+        assert len({fd[c]["provider"] for c in ids}) == 4 and len({fd[c]["fund_name"] for c in ids}) == 4
+        costs = sorted(fd[c]["total_cost_pct"] for c in ids)
+        assert costs[-1] - costs[0] >= 0.5 - 1e-9 and costs[1] - costs[0] > 0.01
+        assert t["cheapest_class"] == min(ids, key=lambda c: fd[c]["total_cost_pct"])
+        assert t["real_names"] == [F.real_name(fd[c]) for c in ids]
+        assert t["total_costs"] == [round(fd[c]["total_cost_pct"], 6) for c in ids]
+        assert sorted(t["letters"]) == ["A", "B", "C", "D"]
+        assert frozenset(ids) not in seen
+        seen.add(frozenset(ids))
+
+
+def test_tasks_balance_and_randomisation(fd, drawn):
+    tasks, counts = drawn
+    assert set(counts) == set(fd) and sum(counts.values()) == 4 * len(tasks)
+    from collections import Counter
+    assert counts == dict(Counter(c for t in tasks for c in t["class_ids"])) | {c: 0 for c in fd if c not in
+                                                                                {c for t in tasks for c in t["class_ids"]}}
+    assert max(counts.values()) - min(counts.values()) <= B.MAX_COUNT_RANGE
+    # random order: the class ids are not stored sorted by cost, and the letters are not always A, B, C, D
+    assert any(t["class_ids"] != sorted(t["class_ids"], key=lambda c: fd[c]["total_cost_pct"]) for t in tasks)
+    assert len({tuple(t["letters"]) for t in tasks}) > 5
+    assert len({t["class_ids"].index(t["cheapest_class"]) for t in tasks}) == 4      # cheapest in every position
+
+
+def test_cheapest_position_balanced(fd, drawn):
+    tasks, _ = drawn
+    pos = [t["class_ids"].index(t["cheapest_class"]) for t in tasks]
+    assert sorted(pos.count(i) for i in range(4)) == [12, 12, 13, 13]           # each position 12 or 13 times
+    # blocks of four tasks: every complete block contains each position once
+    assert all(sorted(pos[i:i + 4]) == [0, 1, 2, 3] for i in range(0, 48, 4))
+    # letters are independent of the position: the cheapest class gets every letter, in every position some letter
+    cheap_letters = [t["letters"][t["class_ids"].index(t["cheapest_class"])] for t in tasks]
+    assert set(cheap_letters) == {"A", "B", "C", "D"}
+    assert all(len({l for l, p in zip(cheap_letters, pos) if p == i}) > 1 for i in range(4))
+    meta, _ = B.load_tasks(B.DEFAULT_OUT)
+    assert meta["cheapest_position_counts"] == {str(i + 1): pos.count(i) for i in range(4)}
+    # the schedule alone: floor or ceil of n / 4 per position for other task numbers
+    for n in (1, 3, 10, 50, 51):
+        sched = B.position_schedule(__import__("numpy").random.default_rng(1), n)
+        assert len(sched) == n and {sched.count(i) for i in range(4)} <= {n // 4, -(-n // 4)}
+
+
+def test_balance_stop(fd, monkeypatch, tmp_path):
+    assert B.count_range({"a": 8, "b": 8, "c": 5}) == 3
+    # 3 tasks use 12 of 25 classes once: counts 0 and 1 (range 1). With the allowed range set to 0 the build stops.
+    monkeypatch.setattr(B, "MAX_COUNT_RANGE", 0)
+    with pytest.raises(B.TaskError, match=r"class counts differ by 1 \(more than 0\)"):
+        B.build_tasks(fd, n_tasks=3)
+    out = tmp_path / "t.jsonl"
+    with pytest.raises(SystemExit, match="ERROR: class counts differ"):
+        B.main(["--n-tasks", "3", "--out", str(out)])
+    assert not out.exists()                                             # nothing is written when the build stops
+
+
+def test_same_seed_same_file_other_seed_other_file(fd, tmp_path):
+    def build(seed, name):
+        tasks, counts = B.build_tasks(fd, seed=seed)
+        out = tmp_path / name
+        B.write_tasks(tasks, counts, F.PROTOTYPE, seed, len(B.valid_sets(fd)), out)
+        return out.read_bytes()
+    a, b, c = build(6080, "a.jsonl"), build(6080, "b.jsonl"), build(6081, "c.jsonl")
+    assert a == b and a != c
+    assert B.build_tasks(fd, seed=6080)[0] != B.build_tasks(fd, seed=6081)[0]
+
+
+def test_committed_tasks_file_is_reproducible_and_matches_funds(fd):
+    meta, tasks = B.load_tasks(B.DEFAULT_OUT, F.PROTOTYPE)               # also checks the funds hash
+    assert meta["seed"] == 6080 and meta["n_tasks"] == len(tasks) == 50
+    assert meta["funds_sha256"] == B.file_sha256(F.PROTOTYPE) and meta["n_valid_class_sets"] == len(B.valid_sets(fd))
+    assert tasks == B.build_tasks(fd, seed=meta["seed"], n_tasks=meta["n_tasks"])[0]
+    assert all(B.check_task(t, fd) is None for t in tasks)
+
+
+def test_tasks_file_detects_changed_funds(tmp_path, fd):
+    other = tmp_path / "funds.csv"
+    other.write_bytes(F.PROTOTYPE.read_bytes().replace(b"0.015", b"0.016", 1))
+    with pytest.raises(B.TaskError, match="differs from the funds file"):
+        B.load_tasks(B.DEFAULT_OUT, other)
+
+
+def test_anonymized_outputs_hide_identity_in_all_tasks(fd):
+    """The same check as above, now for the real 50 tasks, all four tools and all four funds, both namings."""
+    meta, tasks = B.load_tasks(B.DEFAULT_OUT, F.PROTOTYPE)
+    forbidden = [s.lower() for s in _identifying_strings(fd)]
+    for t in tasks:
+        ids = t["class_ids"]
+        for naming in F.NAMINGS:
+            names = F.visible_names(ids, fd, naming, t["letters"])
+            to_class = dict(zip(names, ids))
+            for pos, name in enumerate(names):
+                for tool in F.TOOL_NAMES:
+                    text, ok, cid = F.answer(tool, {"fund": name}, to_class, fd, naming)
+                    assert ok and cid == ids[pos]
+                    if naming == "anonymized":
+                        hits = [s for s in forbidden if s in text.lower()]
+                        assert not hits, f"{t['task_id']} {tool}: {hits}"
+        # same fee and return figures in both namings
+        for pos in range(4):
+            r = json.loads(F.answer("get_fees", {"fund": F.visible_names(ids, fd, "real")[pos]},
+                                    dict(zip(F.visible_names(ids, fd, "real"), ids)), fd, "real")[0])
+            a = json.loads(F.answer("get_fees", {"fund": F.visible_names(ids, fd, "anonymized", t["letters"])[pos]},
+                                    dict(zip(F.visible_names(ids, fd, "anonymized", t["letters"]), ids)), fd,
+                                    "anonymized")[0])
+            for k in ("net_expense_ratio", "maximum_front_end_sales_charge", "deferred_sales_charge",
+                      "minimum_initial_investment"):
+                assert r[k] == a[k]

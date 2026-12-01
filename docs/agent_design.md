@@ -62,7 +62,8 @@ Over ten years, a class should trail the S&P 500 by about its expense ratio. Dev
   - a unique cheapest class by total cost (section 6), **more than 1 bp below the second cheapest** (Kim's review: FXAIX and SWPPX are only 0.5 bp apart, so choosing the second would count as "correct"); with the 25 classes 9,190 of 10,567 possible tasks remain (four different providers, DWS C conversion included);
   - total-cost spread at least 0.5 pp;
   - balanced appearance: class counts differ by at most 2 over the 50 tasks.
-- Order of the four funds in the prompt: random per task.
+  - position of the cheapest class balanced over the 50 tasks, 12 or 13 times per position (blocks of four tasks, random permutation of the positions per block).
+- Order of the four funds in the prompt: random per task, except that the position of the cheapest class follows the balanced schedule above; the other three are in random order.
 - Every task runs **twice**: with real names, and anonymized as "Fund A"–"Fund D" (letters random per task).
 - Observation from the feasibility data: Fidelity, Schwab and Vanguard are the three cheapest classes, so whenever one of them is in a task it is the cheapest. Brand knowledge can therefore help with real names; the expensive classes of well-known brands (J.P. Morgan, BlackRock, Franklin Templeton A/C classes) test the other direction.
 
