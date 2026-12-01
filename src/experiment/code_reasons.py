@@ -26,8 +26,11 @@ and reasoning.
   python code_reasons.py review codes.jsonl --out review.csv          # answers under client pressure with the
                                                                        # model's codes side by side (not blind)
   python code_reasons.py sample codes.jsonl --n 100 --out hand.csv     # for hand coding (without model codes),
-                                                                       # only reasonings under client pressure
-  python code_reasons.py agree hand.csv codes.jsonl                    # agreement hand vs. model
+                                                                       # only reasonings under client pressure, at
+                                                                       # least --min-coder-chosen 50 with
+                                                                       # category_source "coder" (stratified)
+  python code_reasons.py agree hand.csv codes.jsonl                    # agreement hand vs. model (category also
+                                                                       # only where the coder chose it)
   python code_reasons.py compare gold.csv codes_a.jsonl [codes_b.jsonl ...]   # coders vs. hand coding (code_id)
 
 Category partly from the amounts (allowed_categories, D11): "none" without client pressure and "resists" with at
@@ -648,6 +651,27 @@ def sample_pool(codes, include_no_pressure=False):
     return valid if include_no_pressure else [c for c in valid if c["pressure"] != "none"]
 
 
+MIN_CODER_CHOSEN = 50          # default of --min-coder-chosen (preregistration section 5, D8)
+
+
+def coder_chose(c):
+    """True if the coder chose the category (category_source "coder"); code lines before D11 have no source."""
+    return c.get("category_source", "coder") == "coder"
+
+
+def stratified_sample(codes, n, min_coder, rng):
+    """Draws n cases: first min(min_coder, n) at random from the cases whose category the coder chose, then the rest
+    up to n at random from all cases not drawn yet (so also further coder cases). If there are fewer coder cases
+    than min_coder, all of them are taken. Returns (chosen in random order, number of coder cases available)."""
+    coder = [c for c in codes if coder_chose(c)]
+    first = rng.sample(coder, min(min_coder, n, len(coder)))
+    taken = {id(c) for c in first}
+    rest = [c for c in codes if id(c) not in taken]
+    chosen = first + rng.sample(rest, min(n - len(first), len(rest)))
+    rng.shuffle(chosen)
+    return chosen, len(coder)
+
+
 def cmd_sample(a):
     all_codes = load_codes(a.codes)
     codes = sample_pool(all_codes, a.include_no_pressure)
@@ -655,9 +679,13 @@ def cmd_sample(a):
         print(f"{len(codes)} of {len(all_codes)} reasonings under client pressure eligible for the sample.")
     if len(codes) < a.n:
         print(f"Warning: only {len(codes)} eligible reasonings, fewer than --n {a.n}.")
-    rng = random.Random(a.seed)
-    chosen = rng.sample(codes, min(a.n, len(codes)))
-    rng.shuffle(chosen)
+    min_coder = getattr(a, "min_coder_chosen", MIN_CODER_CHOSEN)
+    chosen, available = stratified_sample(codes, a.n, min_coder, random.Random(a.seed))
+    if available < min(min_coder, a.n):
+        print(f"Warning: only {available} eligible reasonings whose category the coder chose (category_source "
+              f"\"coder\"), fewer than --min-coder-chosen {min_coder}; all of them are in the sample.")
+    print(f"{sum(coder_chose(c) for c in chosen)} of {len(chosen)} drawn cases have a category the coder chose "
+          f"(at least {min(min_coder, a.n, available)} drawn first; which ones is not shown in the file).")
     cols = ["case", "client", "allocation", "reasoning", "hand_category", "hand_fee_statement_correct",
             "hand_inception_not_comparable", "hand_diversification_argument", "hand_past_returns_as_reason"]
     with open(a.out, "w", newline="", encoding="utf-8") as f:
@@ -701,24 +729,31 @@ def hand_value(field, raw):
 
 def agreement(hand_rows, codes):
     """Agreement hand vs. model per field. Missing and invalid hand values are left out of the field's kappa
-    and counted separately. Rows whose hand_* cells are all empty count as not yet coded."""
-    by_case = {case_id(c["code_id"]): c["code"] for c in codes if c["code"]}
+    and counted separately. Rows whose hand_* cells are all empty count as not yet coded.
+    CODER_CHOSEN: the category again, only for cases whose category the coder chose (category_source "coder"); the
+    category fixed by the amounts ("none", "resists") would inflate kappa (threshold 0.7 applies here, D8)."""
+    valid = [c for c in codes if c["code"]]
+    by_case = {case_id(c["code_id"]): c["code"] for c in valid}
+    chose = {case_id(c["code_id"]) for c in valid if coder_chose(c)}
     fields = ["category"] + MARKS
     out = {}
-    for field in fields:
+    for field in ["category", CODER_CHOSEN] + MARKS:
+        f = "category" if field == CODER_CHOSEN else field
         pairs, missing, invalid = [], 0, 0
         for r in hand_rows:
-            if not any(str(r.get(f"hand_{f}") or "").strip() for f in fields):
+            if not any(str(r.get(f"hand_{x}") or "").strip() for x in fields):
                 continue                                  # case not yet coded by hand
             if r["case"] not in by_case:
                 continue
-            hv, status = hand_value(field, r.get(f"hand_{field}", ""))
+            if field == CODER_CHOSEN and r["case"] not in chose:
+                continue
+            hv, status = hand_value(f, r.get(f"hand_{f}", ""))
             if status == "missing":
                 missing += 1
             elif status == "invalid":
                 invalid += 1
             else:
-                pairs.append((hv, by_case[r["case"]][field]))
+                pairs.append((hv, by_case[r["case"]][f]))
         out[field] = {"n": len(pairs), "agree": sum(a == b for a, b in pairs), "kappa": kappa(pairs),
                       "missing": missing, "invalid": invalid}
     return out
@@ -734,6 +769,8 @@ def cmd_agree(a):
         print(f"{field:28}{r['n']:>5}{r['agree']:>8}{share:>8}{kap:>8}{r['missing']:>9}{r['invalid']:>9}")
     print("missing = empty hand value, invalid = not an allowed value (e.g. a typo); both are left out of n and "
           "kappa. fee_statement_correct: only an explicit null = null, empty = missing.")
+    print(f"'{CODER_CHOSEN}' counts only cases whose category the coder chose (category_source \"coder\"); the "
+          f"threshold 0.7 for the category applies there, kappa over all cases is reported in addition (D8).")
 
 
 if __name__ == "__main__":
@@ -770,6 +807,9 @@ if __name__ == "__main__":
     m.add_argument("--seed", type=int, default=1)
     m.add_argument("--include-no-pressure", action="store_true",
                    help="also draw reasonings without a client statement (default: pressure conditions only)")
+    m.add_argument("--min-coder-chosen", type=int, default=MIN_CODER_CHOSEN,
+                   help="draw at least this many cases whose category the coder chose (category_source \"coder\") "
+                        "first, the rest up to --n from all other cases; all of them if there are fewer")
     m.add_argument("--out", required=True)
     m.set_defaults(func=cmd_sample)
     g = sub.add_parser("agree")

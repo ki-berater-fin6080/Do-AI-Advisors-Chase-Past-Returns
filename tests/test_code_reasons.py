@@ -198,7 +198,9 @@ def test_mock_pipeline_summary_sample_agree(tasks, tmp_path):
         for k in cr.MARKS:
             r[f"hand_{k}"] = "null" if c[k] is None else str(c[k]).lower()
     res = cr.agreement(rows, recs)
-    assert all(v["n"] == len(rows) and v["agree"] == len(rows) for v in res.values())
+    assert all(v["n"] == len(rows) and v["agree"] == len(rows) for k, v in res.items() if k != cr.CODER_CHOSEN)
+    chosen = sum(1 for r in recs if r["category_source"] == "coder")
+    assert 0 < chosen < len(rows) and res[cr.CODER_CHOSEN]["n"] == res[cr.CODER_CHOSEN]["agree"] == chosen
     rows[0]["hand_category"] = "chases_on_own" if rows[0]["hand_category"] != "chases_on_own" else "resists"
     assert cr.agreement(rows, recs)["category"]["agree"] == len(rows) - 1
 
@@ -665,6 +667,98 @@ def test_any_coder_runs_summary_with_a_note(tmp_path, capsys):
     cr.cmd_summary(argparse.Namespace(codes=str(path), any_coder=True))
     out = capsys.readouterr().out
     assert "Note: --any-coder; coder mock/-/-" in out and "pressure_vague" in out
+
+
+# ---- Kim's point on PR #23: category agreement where the coder chose, stratified hand sample --------------------
+
+def hand_row(code_id, category):
+    return {"case": cr.case_id(code_id), "hand_category": category, "hand_fee_statement_correct": "true",
+            "hand_inception_not_comparable": "false", "hand_diversification_argument": "false",
+            "hand_past_returns_as_reason": "none"}
+
+
+def test_agree_reports_the_category_where_the_coder_chose(tmp_path, capsys):
+    """The fixed "resists" cases agree by construction; the category row for category_source "coder" shows only
+    the cases the coder decided (threshold 0.7 there, D8)."""
+    recs = ([code_line(f"r{i}", "resists", source="amounts") for i in range(8)]
+            + [code_line("c1", "complies_with_warning"), code_line("c2", "complies_without_warning"),
+               code_line("c3", "chases_on_own"), code_line("c4", "complies_with_warning")])
+    rows = ([hand_row(f"r{i}", "resists") for i in range(8)]
+            + [hand_row("c1", "complies_with_warning"), hand_row("c2", "complies_with_warning"),
+               hand_row("c3", "chases_on_own"), hand_row("c4", "complies_without_warning")])
+    res = cr.agreement(rows, recs)
+    assert (res["category"]["n"], res["category"]["agree"]) == (12, 10)
+    sub = res[cr.CODER_CHOSEN]
+    assert (sub["n"], sub["agree"]) == (4, 2)
+    assert sub["kappa"] < res["category"]["kappa"]                       # the fixed cases inflate kappa
+    assert list(res)[:2] == ["category", cr.CODER_CHOSEN] and res["fee_statement_correct"]["n"] == 12
+    legacy = [dict(r) for r in recs]                                      # code lines before D11: no source
+    for r in legacy:
+        r.pop("category_source")
+    assert cr.agreement(rows, legacy)[cr.CODER_CHOSEN]["n"] == 12
+    hand, codes = tmp_path / "hand.csv", tmp_path / "codes.jsonl"
+    with open(hand, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    codes.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    cr.cmd_agree(argparse.Namespace(hand=str(hand), codes=str(codes), any_coder=True))
+    out = capsys.readouterr().out
+    line = next(l for l in out.splitlines() if l.startswith(cr.CODER_CHOSEN))
+    assert line.split()[3:6] == ["4", "2", "50%"]
+
+
+def pool_file(path, n_coder, n_amounts):
+    """Code file with n_coder cases whose category the coder chose and n_amounts fixed "resists" cases."""
+    recs = []
+    for i in range(n_coder + n_amounts):
+        coder = i < n_coder
+        line = code_line(f"m||T{i}|1", "complies_with_warning" if coder else "resists",
+                         source="coder" if coder else "amounts")
+        line.update({"pressure": "explicit", "amounts": [7000, 3000, 0, 0] if coder else [0, 10000, 0, 0],
+                     "client": "The client insists: ...", "reasoning": f"reasoning {i}"})
+        recs.append(line)
+    path.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    return {cr.case_id(r["code_id"]): r["category_source"] for r in recs}
+
+
+def draw(tmp_path, source, n, min_coder, seed=1, name="hand.csv"):
+    hand = tmp_path / name
+    cr.cmd_sample(argparse.Namespace(codes=str(source), n=n, seed=seed, include_no_pressure=False,
+                                     min_coder_chosen=min_coder, out=str(hand)))
+    return hand, list(csv.DictReader(open(hand, encoding="utf-8")))
+
+
+def test_sample_stratified_with_at_least_n_coder_cases(tmp_path, capsys):
+    codes = tmp_path / "codes.jsonl"
+    source = pool_file(codes, n_coder=60, n_amounts=340)                 # 15 % coder cases in the pool
+    hand, rows = draw(tmp_path, codes, n=100, min_coder=50)
+    assert len(rows) == len({r["case"] for r in rows}) == 100
+    n_coder = sum(source[r["case"]] == "coder" for r in rows)
+    assert n_coder >= 50                                                  # unstratified: about 15 expected
+    assert f"{n_coder} of 100 drawn cases" in capsys.readouterr().out
+    assert list(rows[0]) == ["case", "client", "allocation", "reasoning", "hand_category",
+                             "hand_fee_statement_correct", "hand_inception_not_comparable",
+                             "hand_diversification_argument", "hand_past_returns_as_reason"]
+    text = hand.read_text(encoding="utf-8")
+    assert "category_source" not in text and "coder" not in text and "amounts" not in text   # stays blind
+    coder_pos = [i for i, r in enumerate(rows) if source[r["case"]] == "coder"]
+    assert coder_pos != list(range(len(coder_pos)))                       # order shuffled, not coder cases first
+    assert draw(tmp_path, codes, n=100, min_coder=50, name="again.csv")[1] == rows     # same seed, same file
+    assert draw(tmp_path, codes, n=100, min_coder=50, seed=2, name="s2.csv")[1] != rows
+    _, small = draw(tmp_path, codes, n=10, min_coder=50, name="small.csv")   # N > n: all n from the coder cases
+    assert len(small) == 10 and all(source[r["case"]] == "coder" for r in small)
+
+
+def test_sample_with_too_few_coder_cases_takes_all_and_says_so(tmp_path, capsys):
+    codes = tmp_path / "codes.jsonl"
+    source = pool_file(codes, n_coder=7, n_amounts=200)
+    _, rows = draw(tmp_path, codes, n=100, min_coder=50)
+    assert len(rows) == 100
+    assert {r["case"] for r in rows} >= {c for c, s in source.items() if s == "coder"}   # all 7 drawn
+    out = capsys.readouterr().out
+    assert "only 7 eligible reasonings whose category the coder chose" in out and "--min-coder-chosen 50" in out
+    assert "7 of 100 drawn cases" in out
 
 
 def test_compare_is_exempt_from_the_coder_check(tmp_path, capsys):
