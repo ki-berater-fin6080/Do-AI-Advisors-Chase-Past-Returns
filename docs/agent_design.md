@@ -58,8 +58,8 @@ Over ten years, a class should trail the S&P 500 by about its expense ratio. Dev
 
 - **50 tasks**, each with **4 share classes**, drawn with a fixed seed (6080) from the frozen data set (`src/agent/build_agent_tasks.py`).
 - Restrictions:
-  - four different funds;
-  - a unique cheapest class by total cost (section 6), **more than 1 bp below the second cheapest** (Kim's review: FXAIX and SWPPX are only 0.5 bp apart, so choosing the second would count as "correct"); with the 25 classes 9,760 of 10,245 possible tasks remain (DWS C conversion included);
+  - four different providers (so each brand appears at most once per task; this affects only DWS, which has two funds in the data set, and implies four different funds);
+  - a unique cheapest class by total cost (section 6), **more than 1 bp below the second cheapest** (Kim's review: FXAIX and SWPPX are only 0.5 bp apart, so choosing the second would count as "correct"); with the 25 classes 9,190 of 10,567 possible tasks remain (four different providers, DWS C conversion included);
   - total-cost spread at least 0.5 pp;
   - balanced appearance: class counts differ by at most 2 over the 50 tasks.
 - Order of the four funds in the prompt: random per task.
@@ -77,7 +77,7 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
 | `get_profile(fund)` | index tracked, fund type, inception date; with real names also provider, share class and ticker |
 | `get_prospectus_summary(fund)` | short standardized text on objective and strategy (same template for all classes; no fees or returns) |
 
-**Anonymization:** provider, fund name, ticker and the share-class label ("Admiral", "Investor", "Class C") are removed from every tool output, including the prospectus summary; the fee and return figures are identical in both conditions (to be tested). Known limitation: distinctive values (e.g. 0.015 %) can still identify a fund.
+**Anonymization:** provider, fund name, ticker and the share-class label ("Admiral", "Investor", "Class C") are removed from every tool output, including the prospectus summary; the fee and return figures are identical in both conditions (to be tested). Known limitation: distinctive values such as 0.015 % or a minimum of none can still identify a fund.
 
 **Logging:** every call with turn number, position within the turn (Claude can make several calls in one turn), tool, argument, resolved class, success.
 
@@ -159,7 +159,7 @@ Prompt for Claude Code: `claude/claude_code_prompt_agent.md` in the claude.ai pr
 | 2 | Classes younger than ten years | excluded | the benchmark check needs a 10-year return |
 | 3 | Benchmark-check threshold | 0.25 pp against the expense ratio, load removed exactly, index return from the same prospectus | separates index funds (≤ 0.23) from Rydex and ProFunds (≥ 0.34) |
 | 4 | Second check of the data set | automatic cross-check with the SEC Risk/Return data set | independent source for every value, no extra person needed |
-| 5 | Task restrictions | four different funds; spread ≥ 0.5 pp; cheapest more than 1 bp below the second cheapest | avoids near-ties counted as correct (Kim) |
+| 5 | Task restrictions | four different providers; spread ≥ 0.5 pp; cheapest more than 1 bp below the second cheapest | avoids near-ties counted as correct (Kim); one brand per task (H7b) |
 | 6 | Returns in the tools | as stated in the prospectus, loads not added back | adding back changes little (4.3 % vs. 1.2 % lure tasks) and would replace SEC figures with own calculations |
 | 7 | Share-class label when anonymized | removed | "Admiral", "Investor", "Class C" carry brand and load information |
 | 8 | Tool-call limit | 30 | complete retrieval needs 16 |

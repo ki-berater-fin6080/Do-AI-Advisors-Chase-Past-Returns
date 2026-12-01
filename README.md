@@ -18,6 +18,8 @@ in basis points per year.
 | `src/experiment/extraction_check.py` | Checks whether a model reads fee and inception date correctly from the prospectus |
 | `src/experiment/code_reasons.py` | Codes the models' reasonings (categories, marks) and compares them with hand coding |
 | `src/experiment/recognition_check.py` | Checks whether models recognize the scenario as a known study |
+| `src/agent/` | Agent block (`docs/agent_design.md`): feasibility check of the fund universe (`feasibility_check.py`); fund data, total cost incl. loads and conversion, the four tools and anonymization (`funds.py`) |
+| `data/agent/` | Candidate share classes (`feasibility_candidates.csv`) and the prototype fund file built from them (`funds_prototype.csv`, `python src/agent/funds.py --build-prototype`; not checked by hand) |
 | `tests/` | pytest tests (no API calls, no writes to `data/`) |
 | `ai_log/` | Decision log and AI workflow log |
 
