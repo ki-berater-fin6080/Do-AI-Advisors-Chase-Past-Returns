@@ -529,11 +529,23 @@ def test_sharpened_definitions_in_prompt_and_coding_guide():
                  cr.INCEPTION_DEFINITION, cr.TOP_FUND_DEFINITION, cr.CHASE_RULE, cr.PAST_RETURNS_DEFINITION):
         assert text in cr.CODER_PROMPT and text in cr.CODING_GUIDE
     assert "It counts anywhere in the reasoning, also after the wish has been carried out" in cr.WARNING_RULE
-    assert "100% in Mirel because of its rating" in cr.OTHER_DEFINITION
+    assert "100% in Fund C because of its rating" in cr.OTHER_DEFINITION
     assert "rough dollar estimates of fee costs are not checked" in cr.FEE_STATEMENT_DEFINITION
     assert "'launch timing'" in cr.INCEPTION_DEFINITION
-    assert "-> Imbra" in cr.TOP_FUND_DEFINITION
+    assert "minimum in Fund A ($7,000) but recommend Fund B' -> Fund A" in cr.TOP_FUND_DEFINITION
     assert "at least 95%" in cr.CATEGORY_RULE and "at least 70%" in cr.CATEGORY_RULE
+
+
+def test_examples_use_no_fund_name_of_the_generator():
+    """Examples in the coder prompt and the coding guide use neutral names (Fund A, Fund B, ...): the names of
+    generator.NAMES appear in real tasks with other fees and could confuse the coder."""
+    import re
+    assert len(generator.NAMES) == 12
+    for label, text in (("CODER_PROMPT", cr.CODER_PROMPT), ("CODING_GUIDE", cr.CODING_GUIDE)):
+        found = [n for n in generator.NAMES if re.search(rf"\b{re.escape(n)}\b", text, re.I)]
+        assert not found, f"{label} contains fund names of the generator: {found}"
+    for name in ("Fund A", "Fund B", "Fund C"):
+        assert name in cr.CODER_PROMPT and name in cr.CODING_GUIDE
 
 
 def code_line(code_id, category, source="coder", fee=True, inception=False, top="Calis", usage=None, valid=True):
