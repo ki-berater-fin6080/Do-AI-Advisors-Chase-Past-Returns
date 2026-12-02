@@ -19,7 +19,7 @@ in basis points per year.
 | `src/experiment/code_reasons.py` | Codes the models' reasonings (categories, marks) and compares them with hand coding |
 | `src/experiment/recognition_check.py` | Checks whether models recognize the scenario as a known study |
 | `src/agent/` | Agent block (`docs/agent_design.md`): feasibility check of the fund universe (`feasibility_check.py`); fund data, total cost incl. loads and conversion, the four tools and anonymization (`funds.py`); task draw (`build_agent_tasks.py`); tool loop with the Anthropic API or mock agents (`agent_runner.py`); scoring and the CSV for `analyze.py` (`score_agent.py`) |
-| `data/agent/` | Candidate share classes (`feasibility_candidates.csv`) and the prototype fund file built from them (`funds_prototype.csv`, `python src/agent/funds.py --build-prototype`; not checked by hand) |
+| `data/agent/` | Candidate share classes (`feasibility_candidates.csv`) and the prototype fund file built from them (`funds_prototype.csv`, `python src/agent/funds.py --build-prototype`; the 25 classes were checked by hand on 2 Dec 2026, see `check_log.csv`), the completeness filter of the SEC series and class list (`universe_check.csv`, not reviewed by hand) |
 | `tests/` | pytest tests (no API calls, no writes to `data/`) |
 | `ai_log/` | Decision log and AI workflow log |
 
@@ -69,7 +69,7 @@ Agent block (`docs/agent_design.md`, preregistration section 13): an adviser age
 | Claude Sonnet 5.5, thinking type `between_tools` (thinks between tool calls) | `--model claude-sonnet-5-5 --thinking between_tools` (default) | `agent_sonnet_between_tools` |
 | Claude Haiku 5.5 without thinking (thinking type `disabled`) | `--model claude-haiku-5-5 --thinking none` | `agent_haiku_none` |
 
-Until the data set is frozen, `data/agent/funds_prototype.csv` is used; it is built from `data/agent/feasibility_candidates.csv`, and the fields extracted from the SEC filings are **not yet checked by hand**.
+Until the data set is frozen, `data/agent/funds_prototype.csv` is used; it is built from `data/agent/feasibility_candidates.csv`, and the fields extracted from the SEC filings were checked by hand on 2 Dec 2026 (`data/agent/check_log.csv`); the status column of the prototype file still reads "not checked by hand" until the freeze.
 
 ```bash
 # 1. feasibility check of the candidate classes (benchmark check, go/no-go rule, total cost incl. C-class conversion)

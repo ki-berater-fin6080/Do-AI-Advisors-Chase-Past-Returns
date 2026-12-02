@@ -1,13 +1,13 @@
 # Agent block: feasibility check (step 0)
 
-First check 29 Nov 2026, completeness search and update 1 Dec 2026, recomputed with all four C-class conversions on 2 Dec 2026. Done by Claude (EDGAR full-text search + fetching of the current summary prospectuses, mostly 497K). **Not yet checked by hand** – values were read from the filings by an AI tool; three filings (Rydex S&P 500, NYLI S&P 500 Index, Invesco S&P 500 Index) were re-read verbatim and matched. The full hand check follows in step 3 of section 2.4 of `docs/agent_design.md`.
+First check 29 Nov 2026, completeness search and update 1 Dec 2026, recomputed with all four C-class conversions on 2 Dec 2026. Done by Claude (EDGAR full-text search + fetching of the current summary prospectuses, mostly 497K). Values were read from the filings by an AI tool; three filings (Rydex S&P 500, NYLI S&P 500 Index, Invesco S&P 500 Index) were re-read verbatim and matched. **The 25 freeze classes were checked by hand by Jannek on 2 Dec 2026** (`data/agent/check_log.csv`, step 3 of section 2.4 of `docs/agent_design.md`); the other candidate classes were not checked by hand.
 
 ## Search
 
 - EDGAR full-text search in 497K filings for "S&P 500 Index Fund", "500 Index Fund", "Equity 500 Index Fund", "Stock Index Fund", "Large Cap Index Fund" and "tracks / replicate the S&P 500", plus searches by fund name or ticker for funds with other names (Fidelity 500, T. Rowe Equity Index 500, JPMorgan Equity Index, Columbia Large Cap Index, Vanguard 500, Northern Stock Index, Rydex, ProFunds Bull, PGIM, Allspring Index, Shelton, Victory/USAA).
 - Excluded without fetching: insurance-dedicated trusts (variable insurance products), SEI institutional trusts, ESG funds, ETFs.
 - Fetched and excluded because not a passive S&P 500 mutual fund open to retail investors: Victory 500 Index Fund (tracks the Victory US Large Cap 500 Index), Gotham Enhanced S&P 500 Index Fund (not passive), 1290 Equity 500 Index Fund (restricted to affiliated investors, no performance history), BNY Mellon Stock Index Fund (insurance separate accounts only), Fidelity SAI Small-Mid Cap Momentum Index Fund (other index).
-- The search is systematic but not exhaustive; the SEC *Risk/Return Summary* data set serves as a final completeness check (series with "S&P 500" in the name).
+- The search is systematic but not exhaustive. Completeness check (2 Dec 2026): the SEC *Investment Company Series and Class* list of 1 Jun 2026 was filtered by fund name (`data/agent/universe_check.csv`: 528 series, 26 already in the candidate list, 474 excluded by name rules, 28 to review); the result was **not reviewed by hand** (decision 2 Dec 2026), so the universe is a systematically searched selection, not a verified complete list.
 - Correction on 1 Dec: the filing read on 29 Nov as "State Street Equity 500 Index Fund" was the State Street Emerging Markets Equity Index Fund; the correct filings were added.
 
 ## Result: GO
