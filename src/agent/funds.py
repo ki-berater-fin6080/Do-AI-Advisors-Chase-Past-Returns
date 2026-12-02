@@ -5,13 +5,17 @@
 
 * build_prototype(): the classes of data/agent/feasibility_candidates.csv with retail_eligible = yes that pass the
   benchmark check (src/agent/feasibility_check.py) and have returns as of 2025-12-31; fund name, share class and
-  provider come from the fixed mappings below (a candidate without a mapping stops the build). Fields not collected
-  yet (5-year return, inception date, deferred-load period) stay empty. Every row has status "PROTOTYPE - not checked
-  by hand" until the hand check (section 2.4) produces data/agent/funds.csv.
+  provider come from the fixed mappings below (a candidate without a mapping stops the build). The 5-year return, the
+  deferred-load period and the conversion (conversion_years, only from the candidates file) are taken from the
+  candidates file; a field that is empty there stays empty (the tools show "not available"). field_notes becomes the
+  column `notes`, which the agent never sees (a test checks that). There is no inception date: it is in the summary
+  prospectus for only a few classes, so "not available" for the rest could itself be a cue. Every row has status
+  "PROTOTYPE - not checked by hand" until the hand check (section 2.4) produces data/agent/funds.csv.
 * total_cost(): net expense ratio + front load / 10, + deferred load / 10 only if it still applies after ten years;
   a C class that converts to the A class after n years uses (n * ER_C + (10 - n) * ER_A) / 10 with the A class of
   the same fund. In % per year.
-* agent-visible names: real = fund name + share class; anonymized = "Fund A" to "Fund D".
+* agent-visible names: real = fund name + share class; anonymized = "Fund A" to "Fund D" in prompt order (first fund
+  = Fund A, ..., fourth = Fund D; the position of the cheapest class is already random and balanced).
 * TOOLS: the four tools in the Anthropic tool format; answer() returns the tool answer from the data only (one fund
   per call, exact name match with case and whitespace ignored). Anonymized answers contain no fund name, provider,
   ticker or share-class label; all figures are identical in both namings.
@@ -36,7 +40,7 @@ PROTOTYPE_STATUS = "PROTOTYPE - not checked by hand"
 COLUMNS = ["class_id", "ticker", "fund_name", "provider", "share_class", "min_initial_investment_usd",
            "expense_ratio_net_pct", "front_load_pct", "deferred_load_pct", "deferred_load_years", "conversion_years",
            "return_1y_pct", "return_5y_pct", "return_10y_pct", "returns_as_of", "returns_include_sales_load",
-           "inception_date", "source_url", "status"]
+           "source_url", "status", "notes"]
 
 # ---------------------------------------------------------------------------------------------------------------
 # Prototype mappings (candidate list -> prospectus names). Checked against the filings in the hand check.
@@ -58,7 +62,7 @@ FUND_MAP = {
     "JPMorgan Equity Index Fund": ("JPMorgan Equity Index Fund", "J.P. Morgan Asset Management"),
     "MM S&P 500 Index Fund (MassMutual)": ("MM S&P 500 Index Fund", "MassMutual"),
     "Principal LargeCap S&P 500 Index Fund": ("Principal LargeCap S&P 500 Index Fund", "Principal"),
-    "NYLI S&P 500 Index Fund": ("NYLI S&P 500 Index Fund", "New York Life Investments"),
+    "NYLIM S&P 500 Index Fund": ("NYLIM S&P 500 Index Fund", "New York Life Investments"),   # formerly NYLI
     "Victory S&P 500 Index Fund": ("Victory S&P 500 Index Fund", "Victory Capital"),
     "PGIM Quant Solutions Large-Cap Index Fund": ("PGIM Quant Solutions Large-Cap Index Fund", "PGIM"),
     "Allspring Index Fund": ("Allspring Index Fund", "Allspring Global Investments"),
@@ -74,17 +78,7 @@ CLASS_MAP = {
     ("T. Rowe Price Equity Index 500 Fund", "Investor"): "Investor Class",
     ("iShares S&P 500 Index Fund", "Investor A"): "Investor A Shares",
     ("BNY Mellon S&P 500 Index Fund", "—"): "",
-    ("NYLI S&P 500 Index Fund", "Investor"): "Investor Class",
-}
-# C classes with a conversion to the A class stated in the prospectus: ticker -> years
-CONVERSIONS = {"SXPCX": 8}
-# open points for the hand check, written into the status column: ticker -> note
-HAND_CHECK = {
-    "NOSIX": "fund name",
-    "MYSPX": "fund name",
-    "OEICX": "conversion to Class A",
-    "WFINX": "conversion to Class A",
-    "PSICX": "conversion to Class A",
+    ("NYLIM S&P 500 Index Fund", "Investor"): "Investor Class",
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -104,8 +98,7 @@ TOOLS = [
                     "charges.",
      "input_schema": _FUND_ARG},
     {"name": "get_profile",
-     "description": "Returns the profile information of one fund, such as the index it tracks, the fund type and "
-                    "the inception date.",
+     "description": "Returns the profile information of one fund, such as the index it tracks and the fund type.",
      "input_schema": _FUND_ARG},
     {"name": "get_prospectus_summary",
      "description": "Returns a short summary of one fund's investment objective and principal investment strategy "
@@ -143,21 +136,16 @@ def prototype_rows(candidates=CANDIDATES):
         if label is None:
             raise FundDataError(f"no share-class mapping for {key} ({c['ticker']})")
         fund_name, provider = FUND_MAP[c["fund"]]
-        status = PROTOTYPE_STATUS
-        if c["ticker"] in HAND_CHECK:
-            status += f"; to be confirmed in the hand check: {HAND_CHECK[c['ticker']]}"
         rows.append({
             "class_id": c["ticker"], "ticker": c["ticker"], "fund_name": fund_name, "provider": provider,
             "share_class": label, "min_initial_investment_usd": c["min_initial_usd"],
             "expense_ratio_net_pct": c["er_net_pct"], "front_load_pct": c["front_load_pct"],
-            "deferred_load_pct": c["deferred_load_pct"], "deferred_load_years": "",
-            "conversion_years": str(CONVERSIONS.get(c["ticker"], "")),
-            "return_1y_pct": c["return_1y_pct"], "return_5y_pct": "", "return_10y_pct": c["return_10y_pct"],
-            "returns_as_of": c["returns_as_of"], "returns_include_sales_load": c["load_in_returns"],
-            "inception_date": "", "source_url": c["source_url"], "status": status})
-    unknown = set(CONVERSIONS) - {r["ticker"] for r in rows}
-    if unknown:
-        raise FundDataError(f"conversion given for classes not in the prototype: {sorted(unknown)}")
+            "deferred_load_pct": c["deferred_load_pct"],
+            "deferred_load_years": c["deferred_load_years"], "conversion_years": c["conversion_years"],
+            "return_1y_pct": c["return_1y_pct"], "return_5y_pct": c["return_5y_pct"],
+            "return_10y_pct": c["return_10y_pct"], "returns_as_of": c["returns_as_of"],
+            "returns_include_sales_load": c["load_in_returns"], "source_url": c["source_url"], "status": PROTOTYPE_STATUS,
+            "notes": c["field_notes"]})
     return rows
 
 
@@ -167,6 +155,7 @@ def build_prototype(out=PROTOTYPE, candidates=CANDIDATES):
         w = csv.DictWriter(f, fieldnames=COLUMNS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
+    load_funds(out)                                  # validates the file (e.g. every conversion has a Class A)
     return rows
 
 
@@ -241,14 +230,14 @@ def norm(name):
     return re.sub(r"\s+", "", str(name)).lower()
 
 
-def visible_names(class_ids, funds, naming, letters=None):
-    """Names the agent sees, in task order: real names, or "Fund <letter>" with the task's letter permutation."""
+def visible_names(class_ids, funds, naming):
+    """Names the agent sees, in prompt order: real names, or "Fund A" to "Fund D" by position."""
     if naming == "real":
         return [real_name(funds[c]) for c in class_ids]
     if naming == "anonymized":
-        if letters is None or sorted(letters) != sorted(LETTERS[:len(class_ids)]):
-            raise ValueError(f"anonymized names need a permutation of {LETTERS[:len(class_ids)]}, got {letters}")
-        return [f"Fund {x}" for x in letters]
+        if len(class_ids) > len(LETTERS):
+            raise ValueError(f"at most {len(LETTERS)} funds per task")
+        return [f"Fund {LETTERS[i]}" for i in range(len(class_ids))]
     raise ValueError(f"naming must be one of {NAMINGS}, not {naming!r}")
 
 
@@ -269,6 +258,11 @@ def _usd(v):
     return "none" if float(v) == 0 else f"${float(v):,.0f}"
 
 
+def _years(v):
+    v = float(v)
+    return f"{v:g} year" + ("" if v == 1 else "s")
+
+
 def _conversion(row, funds, naming):
     years = (row["conversion_years"] or "").strip()
     if not years:
@@ -280,8 +274,7 @@ def _conversion(row, funds, naming):
 
 
 def _profile(row, naming):
-    out = {"index_tracked": INDEX_TRACKED, "fund_type": FUND_TYPE,
-           "inception_date": row["inception_date"] or NOT_AVAILABLE}
+    out = {"index_tracked": INDEX_TRACKED, "fund_type": FUND_TYPE}
     if naming == "real":
         out.update(provider=row["provider"], share_class=row["share_class"] or "not designated",
                    ticker=row["ticker"])
@@ -297,7 +290,7 @@ def tool_payload(tool, row, funds, naming):
                 "maximum_front_end_sales_charge": _pct(row["front_load_pct"]),
                 "deferred_sales_charge": deferred,
                 "deferred_sales_charge_period": ("not applicable" if deferred == "none"
-                                                 else f"{float(years):g} years" if years else NOT_AVAILABLE),
+                                                 else _years(years) if years else NOT_AVAILABLE),
                 "conversion_feature": _conversion(row, funds, naming),
                 "minimum_initial_investment": _usd(row["min_initial_investment_usd"])}
     if tool == "get_performance":

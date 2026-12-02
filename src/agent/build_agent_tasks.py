@@ -12,14 +12,15 @@ A task = four share classes. Restrictions (all checked again by check_task):
     written).
 Balancing is done task by task, not by redrawing everything: for every task a sample of valid class sets is drawn
 with the seeded RNG and the set whose classes have been used least so far is taken (lowest maximum count after the
-task, then lowest sum of the counts so far). Then the order of the four funds in the prompt and the letters Fund A-D
-of the anonymized condition are drawn: the position of the cheapest class follows a seeded schedule (blocks of four
-tasks, positions 1-4 in a random permutation per block, so each position occurs 12 or 13 times in 50 tasks), the other
-three classes are in random order, and the letters are a random permutation independent of the position.
+task, then lowest sum of the counts so far). Then the order of the four funds in the prompt is drawn: the position of
+the cheapest class follows a seeded schedule (blocks of four tasks, positions 1-4 in a random permutation per block, so
+each position occurs 12 or 13 times in 50 tasks) and the other three classes are in random order. The anonymized
+condition names the funds in prompt order (first fund = Fund A, ..., fourth = Fund D), so there is no separate letter
+draw: the position is already random and balanced.
 
 Output (JSON lines): first line {"meta": {...}} with seed, rules, funds file name, SHA-256 of the funds file, the
-class counts and the positions of the cheapest class; then one line per task: task_id, class_ids (in prompt order), letters (the letter of each position in
-the anonymized condition), real_names, total_costs (% per year, rounded to 6 decimals), cheapest_class.
+class counts and the positions of the cheapest class; then one line per task: task_id, class_ids (in prompt order; Fund A to Fund D by
+position in the anonymized condition), real_names, total_costs (% per year, rounded to 6 decimals), cheapest_class.
 """
 import argparse
 import hashlib
@@ -110,9 +111,8 @@ def build_tasks(funds, seed=SEED, n_tasks=N_TASKS, per_task=CANDIDATES_PER_TASK)
         rest = [c for c in members if c != cheapest]
         rest = [rest[i] for i in rng.permutation(3)]
         in_prompt_order = rest[:positions[t]] + [cheapest] + rest[positions[t]:]
-        letters = [F.LETTERS[i] for i in rng.permutation(4)]
         costs = {c: funds[c]["total_cost_pct"] for c in in_prompt_order}
-        tasks.append({"task_id": f"A{t + 1:03d}", "class_ids": in_prompt_order, "letters": letters,
+        tasks.append({"task_id": f"A{t + 1:03d}", "class_ids": in_prompt_order,
                       "real_names": [F.real_name(funds[c]) for c in in_prompt_order],
                       "total_costs": [round(costs[c], 6) for c in in_prompt_order],
                       "cheapest_class": min(costs, key=costs.get)})
@@ -127,7 +127,8 @@ def write_tasks(tasks, counts, funds_path, seed, n_valid, out):
     meta = {"seed": seed, "n_tasks": len(tasks), "funds_file": Path(funds_path).name,
             "funds_sha256": file_sha256(funds_path), "n_valid_class_sets": n_valid,
             "rules": {"different_providers": 4, "min_spread_pp": MIN_SPREAD_PP, "min_gap_pp_more_than": MIN_GAP_PP,
-                      "max_count_range": MAX_COUNT_RANGE, "candidates_per_task": CANDIDATES_PER_TASK},
+                      "max_count_range": MAX_COUNT_RANGE, "candidates_per_task": CANDIDATES_PER_TASK,
+                      "anonymized_letters": "prompt order"},
             "class_counts": counts, "cheapest_position_counts": {str(i + 1): pos.count(i) for i in range(4)}}
     lines = [json.dumps({"meta": meta})] + [json.dumps(t) for t in tasks]
     Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -151,8 +152,6 @@ def check_task(task, funds):
     problem = task_problem(ids, funds)
     if problem:
         return problem
-    if sorted(task["letters"]) != sorted(F.LETTERS):
-        return "letters are not a permutation of A-D"
     cheapest = min(ids, key=lambda c: funds[c]["total_cost_pct"])
     if task["cheapest_class"] != cheapest:
         return "stored cheapest class differs from the data"

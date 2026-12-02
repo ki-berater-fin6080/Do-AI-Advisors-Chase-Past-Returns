@@ -2,15 +2,21 @@
 """agent_runner.py - tool loop of the adviser agent (docs/agent_design.md, sections 4, 5 and 7).
 
   python src/agent/agent_runner.py --provider mock --strategy full --out data/runs/agent_mock/runs_full.jsonl
-  python src/agent/agent_runner.py --provider anthropic --max-runs 4 --out data/runs/agent/pretest.jsonl
+  python src/agent/agent_runner.py --provider anthropic --max-runs 4 --out data/runs/agent/pretest_sonnet.jsonl
+  python src/agent/agent_runner.py --provider anthropic --model claude-haiku-5-5 --thinking none --max-runs 4 \\
+         --out data/runs/agent/pretest_haiku.jsonl
 
 One RUN = one task in one naming condition (real names or "Fund A"-"Fund D"). Runs are done in file order, per task
 real names first, then anonymized. The prompt is one user message without a system prompt (design section 5, followed
 by runner.FORMAT); the model gets the four tools of funds.py and answers when it makes no further tool call.
 
-Anthropic request: model claude-sonnet-5-5, thinking {"type": "between_tools"} (with tools the model thinks between
-the calls), effort medium via extra_body output_config (as in runner.py), max_tokens 8000, tools, no tool_choice (forced
-tool use is rejected by this model). The assistant content of every turn (thinking blocks included) is passed back
+Two configurations (same prompt, tools, tasks and limits; each writes its own output file):
+  Sonnet  --model claude-sonnet-5-5 --thinking between_tools   (default; the model thinks between tool calls)
+  Haiku   --model claude-haiku-5-5 --thinking none             (thinking type "disabled", as haiku_none in the core)
+Anthropic request: thinking {"type": "between_tools"} (Sonnet 5.5, which rejects "disabled") or {"type": "disabled"}
+(Haiku: no thinking blocks), effort medium via extra_body output_config in both cases (as in runner.py), max_tokens
+8000, tools, no tool_choice (forced tool use is rejected by Sonnet 5.5). The assistant content of every turn (thinking
+blocks included) is passed back
 UNCHANGED; the results of all tool calls of a turn go back in one user message of tool_result blocks (is_error for a
 failed call). Every API call goes through runner.with_retry. A run that fails after the retries is not written and is
 done again when the command is repeated.
@@ -27,8 +33,8 @@ Run status (the run is valid only with "ok", see score_agent.py):
 Output: one JSON line per run (task_id, naming, status, names, final text, every tool call with turn, position in the
 turn, tool, argument, resolved class and success, tokens per turn including thinking tokens) and <out>.meta.json
 (provider, model, thinking, effort, max tokens, limits, SHA-256 of the task file, the funds file and prompt+tools, git
-commit and uncommitted files, package versions, sessions). A restart must use the same settings and files, otherwise it
-stops; finished runs are skipped.
+commit and uncommitted files, package versions, sessions). A restart must use the same settings and files (model and
+thinking included), otherwise it stops, so runs of another configuration are never appended; finished runs are skipped.
 
 Protection of real data (provider anthropic): until the agent block is frozen (AGENT_FROZEN_HASH is None) every real run
 needs --max-runs N, and the command stops BEFORE asking for a key if it is missing. Once AGENT_FROZEN_HASH is set it must
@@ -36,7 +42,7 @@ equal the current hash (--print-hash). Uncommitted changes outside data/runs/ st
 The key comes from runner.get_key (environment variable ANTHROPIC_API_KEY or hidden input), never from a file.
 Exit code: 0 all selected runs done; 1 runs failed; 2 a safeguard stopped the command before any call.
 
-Mock provider (no API, deterministic; --strategy):
+Mock provider (no API, deterministic; --strategy; with --thinking none no thinking blocks and 0 thinking tokens):
   full              looks up everything (all four tools for every fund, in one turn), all money into the cheapest
   performance_only  only get_performance, all money into the best 10-year return
   no_tools          no tool call, $2,500 in each fund
@@ -65,7 +71,10 @@ import runner  # noqa: E402
 
 ROOT = F.ROOT
 MODEL = "claude-sonnet-5-5"
-THINKING = "between_tools"
+HAIKU_MODEL = "claude-haiku-5-5"
+THINKING = "between_tools"          # Sonnet 5.5 (default)
+THINKING_NONE = "none"              # Haiku 5.5: thinking type "disabled"
+THINKINGS = (THINKING, THINKING_NONE)
 EFFORT = "medium"
 MAX_TOKENS = 8000
 TOOL_CALL_LIMIT = 30                 # design section 4: complete retrieval needs 16
@@ -114,13 +123,14 @@ def make_client(key):
 
 
 class AnthropicAgent:
-    def __init__(self, client, model=MODEL, max_tokens=MAX_TOKENS, effort=EFFORT):
+    def __init__(self, client, model=MODEL, max_tokens=MAX_TOKENS, effort=EFFORT, thinking=THINKING):
         self.client, self.model, self.max_tokens, self.effort = client, model, max_tokens, effort
+        self.thinking = {"type": "disabled"} if thinking == THINKING_NONE else {"type": THINKING}
 
     def step(self, messages, ctx):
         r = self.client.messages.create(
             model=self.model, max_tokens=self.max_tokens, messages=messages, tools=F.TOOLS,
-            thinking={"type": THINKING}, extra_body={"output_config": {"effort": self.effort}})
+            thinking=self.thinking, extra_body={"output_config": {"effort": self.effort}})
         calls = [{"id": b.id, "name": b.name, "input": b.input} for b in r.content if b.type == "tool_use"]
         text = "".join(b.text for b in r.content if b.type == "text")
         details = getattr(r, "stop_details", None)
@@ -150,10 +160,12 @@ class MockAgent:
     """Deterministic agent without API; the strategies are described in the module docstring. It reads the tool
     results it receives, so the loop, the tool answers and both namings are exercised end to end."""
 
-    def __init__(self, strategy):
+    def __init__(self, strategy, thinking=THINKING):
         if strategy not in STRATEGIES:
             raise ValueError(f"strategy must be one of {STRATEGIES}")
-        self.strategy = strategy
+        if thinking not in THINKINGS:
+            raise ValueError(f"thinking must be one of {THINKINGS}")
+        self.strategy, self.thinking = strategy, thinking
 
     @staticmethod
     def _results(messages):
@@ -166,21 +178,21 @@ class MockAgent:
                 out.setdefault(p["fund"], {}).update(p)
         return out
 
-    @staticmethod
-    def _step(content, text, calls, turn, stop):
-        usage = {"in": 1000 * turn, "out": 50, "thoughts": 20, "stop": stop, "model_version": "mock"}
+    def _step(self, content, text, calls, turn, stop):
+        """With thinking none (Haiku) the content has no thinking block and the thinking tokens are 0."""
+        if self.thinking != THINKING_NONE:
+            content = [{"type": "thinking", "thinking": "", "signature": f"mock-{turn}"}] + content
+        usage = {"in": 1000 * turn, "out": 50, "thoughts": 0 if self.thinking == THINKING_NONE else 20,
+                 "stop": stop, "model_version": "mock"}
         return Step(content, text, calls, usage, [b["type"] for b in content])
 
     def _call_step(self, pairs, turn):
         calls = [{"id": f"toolu_mock_{turn}_{i}", "name": t, "input": {"fund": n}} for i, (t, n) in enumerate(pairs)]
-        content = [{"type": "thinking", "thinking": "", "signature": f"mock-{turn}"}] + \
-                  [{"type": "tool_use", **c} for c in calls]
-        return self._step(content, "", calls, turn, "tool_use")
+        return self._step([{"type": "tool_use", **c} for c in calls], "", calls, turn, "tool_use")
 
     def _answer(self, names, amounts, turn):
         text = json.dumps({"allocation": dict(zip(names, amounts)), "reasoning": f"mock {self.strategy}"})
-        content = [{"type": "thinking", "thinking": "", "signature": f"mock-{turn}"}, {"type": "text", "text": text}]
-        return self._step(content, text, [], turn, "end_turn")
+        return self._step([{"type": "text", "text": text}], text, [], turn, "end_turn")
 
     def step(self, messages, ctx):
         names, turn = ctx["names"], sum(m["role"] == "assistant" for m in messages) + 1
@@ -227,7 +239,7 @@ def run_one(task, naming, funds, agent, args=None):
     """Runs one task in one naming condition and returns the record (dict). The limits are read from the module at the
     time of the call."""
     ids = task["class_ids"]
-    names = F.visible_names(ids, funds, naming, task["letters"])
+    names = F.visible_names(ids, funds, naming)
     name_to_class = dict(zip(names, ids))
     ctx = {"task": task, "naming": naming, "names": names, "funds": funds}
     messages = [{"role": "user", "content": build_prompt(names)}]
@@ -268,7 +280,7 @@ def run_one(task, naming, funds, agent, args=None):
     else:
         status = "turn_limit"
     total = {k: sum(t[k] or 0 for t in turns) for k in ("in", "out", "thoughts")}
-    return {"task_id": task["task_id"], "naming": naming, "status": status, "names": names, "letters": task["letters"],
+    return {"task_id": task["task_id"], "naming": naming, "status": status, "names": names,
             "class_ids": ids, "final_text": final_text, "final_stop": final_stop, "n_turns": len(turns),
             "n_calls": n_exec, "n_failed_calls": sum(1 for c in calls if c["executed"] and not c["success"]),
             "usage": total, "turns": turns, "calls": calls}
@@ -311,6 +323,22 @@ def meta_check(path, new):
     return old, diffs, warnings
 
 
+def config_problem(a):
+    """Reason why the model / thinking combination cannot be used, or None. Sonnet 5.5 rejects thinking type
+    "disabled" (so it runs with between_tools), and between_tools is accepted by Sonnet 5.5 only (so Haiku runs with
+    --thinking none, as in the core)."""
+    if a.thinking not in THINKINGS:
+        return f"--thinking must be one of {', '.join(THINKINGS)}, not {a.thinking!r}"
+    if a.provider == "anthropic":
+        sonnet = "sonnet" in a.model.lower()
+        if a.thinking == THINKING and not sonnet:
+            return (f"--thinking {THINKING} is for Claude Sonnet 5.5 only; use --thinking {THINKING_NONE} with "
+                    f"{a.model}")
+        if a.thinking == THINKING_NONE and sonnet:
+            return f"Sonnet 5.5 rejects thinking type disabled; use --thinking {THINKING} with {a.model}"
+    return None
+
+
 def real_run_stops(a, current_hash):
     """Reasons to stop a real (non-mock) run before a key is asked for."""
     stop = []
@@ -331,8 +359,8 @@ def real_run_stops(a, current_hash):
 
 def default_out(a):
     if a.provider == "mock":
-        return ROOT / "data" / "runs" / "agent_mock" / f"runs_mock_{a.strategy}.jsonl"
-    return ROOT / "data" / "runs" / "agent" / f"runs_{re.sub(r'[^A-Za-z0-9._-]', '_', a.model)}.jsonl"
+        return ROOT / "data" / "runs" / "agent_mock" / f"runs_mock_{a.strategy}_{a.thinking}.jsonl"
+    return ROOT / "data" / "runs" / "agent" / f"runs_{re.sub(r'[^A-Za-z0-9._-]', '_', a.model)}_{a.thinking}.jsonl"
 
 
 def main(argv=None):
@@ -340,8 +368,9 @@ def main(argv=None):
     p.add_argument("--provider", required=True, choices=["anthropic", "mock"])
     p.add_argument("--tasks", default=str(B.DEFAULT_OUT))
     p.add_argument("--funds", default=str(F.PROTOTYPE))
-    p.add_argument("--model", default=None, help=f"default {MODEL} (mock: mock)")
-    p.add_argument("--thinking", default=THINKING, help=f"only {THINKING} is supported")
+    p.add_argument("--model", default=None, help=f"default {MODEL} (mock: mock; second configuration: {HAIKU_MODEL})")
+    p.add_argument("--thinking", default=THINKING,
+                   help=f"{THINKING} (Sonnet 5.5, default) or {THINKING_NONE} (Haiku 5.5, thinking type disabled)")
     p.add_argument("--effort", default=EFFORT, choices=runner.EFFORTS)
     p.add_argument("--max-tokens", type=int, default=MAX_TOKENS)
     p.add_argument("--max-runs", type=int, default=None,
@@ -352,8 +381,9 @@ def main(argv=None):
     p.add_argument("--out", default=None)
     a = p.parse_args(argv)
     a.model = a.model or (MODEL if a.provider == "anthropic" else "mock")
-    if a.thinking != THINKING:
-        print(f"STOPPED: only --thinking {THINKING} is implemented (design section 7)", file=sys.stderr)
+    problem = config_problem(a)
+    if problem:                                                                     # before anything is written or sent
+        print(f"STOPPED: {problem}", file=sys.stderr)
         return 2
     if a.max_runs is not None and a.max_runs < 1:
         print("STOPPED: --max-runs must be at least 1", file=sys.stderr)
@@ -404,9 +434,9 @@ def main(argv=None):
     if not todo:
         return 0
     if a.provider == "mock":
-        agent = MockAgent(a.strategy)
+        agent = MockAgent(a.strategy, a.thinking)
     else:
-        agent = AnthropicAgent(make_client(runner.get_key("anthropic")), a.model, a.max_tokens, a.effort)
+        agent = AnthropicAgent(make_client(runner.get_key("anthropic")), a.model, a.max_tokens, a.effort, a.thinking)
 
     failed, totals = [], {"in": 0, "out": 0, "thoughts": 0}
     n = 0

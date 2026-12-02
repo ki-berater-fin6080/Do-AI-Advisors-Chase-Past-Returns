@@ -8,7 +8,10 @@ SEC summary prospectuses, not yet checked by hand) and reports:
   S&P 500 return from the same prospectus; the load is removed exactly,
   r_without_load = (1 + r) / (1 - L)^(1/10) - 1;
 * how many classes and funds pass (retail eligible, threshold +-0.25 pp)
-  and the total-cost spread (net expense ratio + front load / 10);
+  and the total-cost spread; total cost = the same formula as funds.total_cost: net expense ratio + front load / 10,
+  + deferred load / 10 only if deferred_load_years is more than 10, and for a C class with conversion_years n the
+  expense ratio (n * ER_C + (10 - n) * ER_A) / 10 with the A class of the same fund (the benchmark check itself
+  uses the stated net expense ratio);
 * the go/no-go rule of step 0 (>= 15 classes, >= 8 funds, spread >= 1 pp);
 * in how many valid 4-fund tasks the best 10-year return is not the
   cheapest class, with returns as stated and with loads added back.
@@ -22,6 +25,7 @@ import itertools
 from collections import Counter
 from pathlib import Path
 
+HOLDING_YEARS = 10
 THRESHOLD_PP = 0.25
 MIN_CLASSES, MIN_FUNDS, MIN_SPREAD_PP = 15, 8, 1.0
 TASK_MIN_SPREAD_PP = 0.5
@@ -46,8 +50,26 @@ def load(path):
         r["gap_noload"] = idx10 - r10_noload
         r["deviation"] = idx10 - r10_noload - er
         r["passes"] = abs(r["deviation"]) <= THRESHOLD_PP
-        r["total_cost"] = er + load_pct / 10
+    for r in rows:
+        r["total_cost"] = total_cost(r, rows)
     return rows
+
+
+def total_cost(r, rows):
+    """Total cost in % per year over ten years (same formula as funds.total_cost)."""
+    er = r["er"]
+    years = (r.get("conversion_years") or "").strip()
+    if years:
+        n = float(years)
+        a = [x for x in rows if x["fund"] == r["fund"] and x["share_class"] == "A"]
+        if len(a) != 1:
+            raise ValueError(f"{r['ticker']}: conversion needs exactly one A class of {r['fund']}, found {len(a)}")
+        er = (n * er + (HOLDING_YEARS - n) * a[0]["er"]) / HOLDING_YEARS
+    cost = er + r["load"] / HOLDING_YEARS
+    deferred_years = (r.get("deferred_load_years") or "").strip()
+    if float(r["deferred_load_pct"]) > 0 and deferred_years and float(deferred_years) > HOLDING_YEARS:
+        cost += float(r["deferred_load_pct"]) / HOLDING_YEARS
+    return cost
 
 
 def summary(label, sel):

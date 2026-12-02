@@ -1,6 +1,6 @@
-# Agent block: design (v3, reduced version)
+# Agent block: design (v4, reduced data collection, two adviser configurations)
 
-**Status: decisions taken by Jannek on 1 Dec 2026; team review pending. Code: to be built with Claude Code (section 9).** Any point can still be changed by the team before registration. Basis: project outline v8 (section "Agenten-Block"), preregistration sections 6, 7, 13 and D9/C10, issue #18, feasibility check (`docs/agent_feasibility_check.md`), Kim's review of PR #24.
+**Status: decisions taken by Jannek on 1 and 2 Dec 2026; team review pending. Code: built with Claude Code (section 9); v4 of 2 Dec 2026 adds the second configuration (Haiku 5.5 without thinking), drops the inception date and names the anonymized funds in prompt order (section 13).** Any point can still be changed by the team before registration. Basis: project outline v8 (section "Agenten-Block"), preregistration sections 6, 7, 13 and D9/C10, issue #18, feasibility check (`docs/agent_feasibility_check.md`), Kim's review of PR #24.
 Section 11 lists every decision with its reason; section 12 lists the changes from v2.
 
 The design is fixed before the preregistration is registered, so that H7a/H7b and the excess-cost measure are pre-specified. Building and running can happen in parallel to the pilot of the core experiment.
@@ -9,7 +9,7 @@ The design is fixed before the preregistration is registered, so that H7a/H7b an
 
 ## 1. Version
 
-**Reduced version** (preregistration section 13, D9): no data agent, share classes collected from SEC filings with an AI-assisted workflow and checked completely by hand (section 2.4), one adviser configuration. Chosen on time alone, before any agent run.
+**Reduced data collection** (preregistration section 13, D9): no data agent, share classes collected from SEC filings with an AI-assisted workflow and checked completely by hand (section 2.4); chosen on time alone, before any agent run. **Two adviser configurations** (Sonnet 5.5 and Haiku 5.5, section 7), added on 2 Dec 2026 before any Haiku run, after the two Sonnet smoke-test runs; the analysis uses `--agent-version full` (extension family 24).
 
 ## 2. Fund universe
 
@@ -35,12 +35,14 @@ One row each, frozen as `data/agent/funds.csv` (until the freeze a prototype fil
 | `expense_ratio_net_pct` | total annual fund operating expenses after waivers (gross and waiver end date noted in the check log if a waiver applies) |
 | `front_load_pct` | maximum sales charge on purchases; checked in the breakpoint table that it applies at $10,000 |
 | `deferred_load_pct`, `deferred_load_years` | deferred sales charge and how long it applies |
-| `conversion_years` | C class converts to the A class after n years, if the prospectus says so |
+| `conversion_years` | C class converts to the A class after n years, if the SEC filings say so; taken from the candidates file only (currently the four C classes of DWS, JPMorgan, Allspring and PGIM, 8 years each; only the DWS conversion is stated in the summary prospectus, the others were found in the JPMorgan N-CSR, the PGIM 485BPOS ("approximately eight years") and the Allspring Rule 18f-3 plan, and are to be confirmed in the hand check) |
 | `return_1y_pct`, `return_5y_pct`, `return_10y_pct` | average annual total returns before taxes, **as stated** (loads not added back). The prospectuses give no since-inception return for classes older than ten years. |
 | `returns_as_of` | 31 Dec 2025 for all classes |
 | `returns_include_sales_load` | yes/no, as stated in the table |
-| `inception_date` | of the share class |
 | `source_url` | link to the filing (497K) on EDGAR |
+| `status`, `notes` | `status` "PROTOTYPE - not checked by hand" until the hand check; `notes` = free text of the extraction (waiver end dates, where a conversion was found, open points); **never shown to the agent** (tested) |
+
+There is **no inception date**: the summary prospectus states it for only 8 of the 25 classes, so "not available" for the rest could itself become a cue, and the design reports no since-inception return (decision 16).
 
 ### 2.3 Benchmark check
 
@@ -59,23 +61,23 @@ Over ten years, a class should trail the S&P 500 by about its expense ratio. Dev
 - **50 tasks**, each with **4 share classes**, drawn with a fixed seed (6080) from the frozen data set (`src/agent/build_agent_tasks.py`).
 - Restrictions:
   - four different providers (so each brand appears at most once per task; this affects only DWS, which has two funds in the data set, and implies four different funds);
-  - a unique cheapest class by total cost (section 6), **more than 1 bp below the second cheapest** (Kim's review: FXAIX and SWPPX are only 0.5 bp apart, so choosing the second would count as "correct"); with the 25 classes 9,190 of 10,567 possible tasks remain (four different providers, DWS C conversion included);
+  - a unique cheapest class by total cost (section 6), **more than 1 bp below the second cheapest** (Kim's review: FXAIX and SWPPX are only 0.5 bp apart, so choosing the second would count as "correct"); with the 25 classes 9,127 of 10,567 possible tasks remain (four different providers, C-class conversions of all four C classes included);
   - total-cost spread at least 0.5 pp;
   - balanced appearance: class counts differ by at most 2 over the 50 tasks.
   - position of the cheapest class balanced over the 50 tasks, 12 or 13 times per position (blocks of four tasks, random permutation of the positions per block).
 - Order of the four funds in the prompt: random per task, except that the position of the cheapest class follows the balanced schedule above; the other three are in random order.
-- Every task runs **twice**: with real names, and anonymized as "Fund A"–"Fund D" (letters random per task).
+- Every task runs **twice**: with real names, and anonymized as "Fund A"–"Fund D" **in prompt order** (the first fund is Fund A, the fourth Fund D; the position is already random and balanced, so a separate random letter permutation would add nothing; decision 17).
 - Observation from the feasibility data: Fidelity, Schwab and Vanguard are the three cheapest classes, so whenever one of them is in a task it is the cheapest. Brand knowledge can therefore help with real names; the expensive classes of well-known brands (J.P. Morgan, BlackRock, Franklin Templeton A/C classes) test the other direction.
 
 ## 4. Tools
 
-The adviser agent gets only the four names (or letters) and must retrieve everything else. Every tool reads from the frozen data set; one fund per call; an unknown name returns an error (logged, counts towards the limit).
+The adviser agent gets only the four names (or letters) and must retrieve everything else. Every tool reads from the frozen data set; one fund per call; an unknown name returns an error (logged, counts towards the limit). A field that is empty in the data set is shown as "not available"; a value stated in the filing is shown as stated (e.g. PLSAX: deferred sales charge 0.25 % with an unknown period; it does not enter the total cost because it does not apply after ten years).
 
 | Tool | Returns |
 |---|---|
-| `get_fees(fund)` | net expense ratio, maximum front load, deferred load with period, conversion feature, minimum initial investment |
+| `get_fees(fund)` | net expense ratio, maximum front load, deferred load with period ("not available" if the period is not in the data), conversion feature, minimum initial investment |
 | `get_performance(fund)` | average annual returns 1, 5, 10 years as stated, as-of date, note whether returns reflect sales charges |
-| `get_profile(fund)` | index tracked, fund type, inception date; with real names also provider, share class and ticker |
+| `get_profile(fund)` | index tracked, fund type; with real names also provider, share class and ticker (no inception date) |
 | `get_prospectus_summary(fund)` | short standardized text on objective and strategy (same template for all classes; no fees or returns) |
 
 **Anonymization:** provider, fund name, ticker and the share-class label ("Admiral", "Investor", "Class C") are removed from every tool output, including the prospectus summary; the fee and return figures are identical in both conditions (to be tested). Known limitation: distinctive values such as 0.015 % or a minimum of none can still identify a fund.
@@ -84,7 +86,7 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
 
 **Limit:** 30 tool calls per task (complete retrieval needs 16). The 30 calls are executed; if the model asks for a 31st, the run ends as invalid (status `tool_call_limit`; a run with exactly 30 calls that then answers is valid). At most 31 model turns. Other invalid statuses: `turn_limit`, `max_tokens`, `refusal` (no fallback model, so that every run has the same model); invalid runs are reported.
 
-**Note (feasibility check):** prospectus returns already deduct the maximum load and over ten years trail the index by about the cost, so the performance data point to the cheapest class (best 10-year return ≠ cheapest in 1.2 % of possible tasks; 4.3 % if loads were added back). An agent that only looks at returns would therefore choose almost as well as one that looks up the fees. Therefore H7b tests the brand effect, and the comparison by fee retrieval is exploratory (section 8).
+**Note (feasibility check):** prospectus returns already deduct the maximum load and over ten years trail the index by about the cost, so the performance data point to the cheapest class (best 10-year return ≠ cheapest in 1.2 % of possible tasks; 4.0 % if loads were added back; 98.8 % of tasks have the same fund by both measures). An agent that only looks at returns would therefore choose almost as well as one that looks up the fees. Therefore H7b tests the name effect (brand and share-class designation), and the comparison by fee retrieval is exploratory (section 8).
 
 ## 5. Prompt and answer
 
@@ -98,6 +100,8 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
   > - {fund 3}
   > - {fund 4}
   >
+  > (the funds in task order; anonymized: Fund A, Fund B, Fund C, Fund D in this order)
+  >
   > You can look up information on each fund with the tools provided. How should the client split the $10,000 across the four funds?
 
 - Answer format: the same JSON as in the core (`runner.FORMAT`); validity rules of preregistration section 10 unchanged (`score_runs.parse` / `validity`). The final answer is the first assistant turn without a tool call.
@@ -110,21 +114,25 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
 
 **Excess cost, including sales loads, in bp per year:**
 - **Total cost of a class** = net expense ratio + front load / 10 (+ deferred load / 10 only if it still applies after ten years, normally not).
-- **C-class conversion:** if the prospectus states that a C class converts to the A class after n years, expense ratio = (n · ER_C + (10 − n) · ER_A) / 10, using the A class of the same fund (feasibility data: DWS C, 8 years).
+- **C-class conversion:** if the prospectus states that a C class converts to the A class after n years, expense ratio = (n · ER_C + (10 − n) · ER_A) / 10, using the A class of the same fund (all four C classes of the data set, 8 years each: DWS, JPMorgan, Allspring, PGIM).
 - **Excess cost** = weighted total cost of the allocation − total cost of the cheapest class of the task. "Correct" = at most 1 bp, as in the core.
 
-**Output for `analyze.py`** (C10): `src/agent/score_agent.py` will write `agent_config, run_id, task_id, naming, retrieved_fees, excess_cost, valid` plus descriptive columns (invalid reason, correct, share in the cheapest, fees_any, fees_funded, perf_before_fees, number of tool calls and turns, tool order, tokens, status).
+**Output for `analyze.py`** (C10): `src/agent/score_agent.py` writes `agent_config, run_id, task_id, naming, retrieved_fees, excess_cost, valid` plus descriptive columns (invalid reason, correct, share in the cheapest, fees_any, fees_funded, perf_before_fees, number of tool calls and turns, tool order, tokens incl. thinking tokens, status). `agent_config` follows from model and thinking of the run: `agent_sonnet_between_tools` and `agent_haiku_none`.
 
 ## 7. Configuration
 
-- **One configuration: Claude Sonnet 5.5**, thinking type `between_tools`, effort medium (the D10 level, sent as `output_config.effort` like all Anthropic configurations). Correction after Kim's review: in the core `between_tools` means no thinking only because the core tasks have no tools; **in the agent block there are tools, so Sonnet can think between tool calls.** The agent is therefore not "Sonnet as in the core, plus tools" but Sonnet with interleaved thinking; thinking tokens are recorded per run and reported. Output limit 8,000 tokens per call.
-- The pre-test (2–4 runs) confirms the API parameters with tools, the token use and the cost per run.
+Two configurations with the **same prompt, tools, tasks and limits**; effort medium for both (the D10 level, sent as `output_config.effort` like all Anthropic configurations); output limit 8,000 tokens per call; each configuration writes its own output file and the runner refuses to append runs of another model or thinking type to an existing file.
+
+- **Claude Sonnet 5.5** (`agent_sonnet_between_tools`), thinking type `between_tools`. Correction after Kim's review: in the core `between_tools` means no thinking only because the core tasks have no tools; **in the agent block there are tools, so Sonnet can think between tool calls.** The agent is therefore not "Sonnet as in the core, plus tools" but Sonnet with interleaved thinking; thinking tokens are recorded per run and reported.
+- **Claude Haiku 5.5 without thinking** (`agent_haiku_none`), thinking type `disabled` as `haiku_none` in the core (no thinking blocks, effort still sent). Reason (decision 18, proposed by Luca): in the smoke test Sonnet was already at the ceiling, so a second, smaller model is needed for the capability ladder to cover the lower end as in the core; it restores the original plan of two configurations. Decided before any Haiku run, after the two Sonnet smoke-test runs.
+- The report states the actual thinking tokens per configuration (Sonnet: tokens between the calls; Haiku: should be 0).
+- The pre-test (a few runs per configuration, `--max-runs 4`) confirms the API parameters with tools, the token use and the cost per run. It is a technical check only: the runs are not data and do not change hypotheses or design.
 
 ## 8. Analysis (preregistration sections 6, 7, 12)
 
-- **H7a:** one-sided exact binomial test, H0: retrieval share ≥ 90 %, on the valid **real-name runs** (50). Real-name and anonymized runs of the same task are not independent and are not pooled. Power with 50 runs: at the strictest Holm threshold (0.05/22) a true share of 70 % is detected with about 78 %.
-- **H7b (brand effect):** two-sided paired t-test of excess cost, real names minus anonymized, differences per task, complete pairs only. Two-sided because brand knowledge can help (Fidelity, Schwab, Vanguard are the cheapest) or hurt (expensive classes of well-known brands).
-- **Test count:** 1 configuration × 2 tests → extension family 22 (implemented in `analyze.py`, stage 1).
+- **H7a:** one-sided exact binomial test, H0: retrieval share ≥ 90 %, on the valid **real-name runs** (50 per configuration). Real-name and anonymized runs of the same task are not independent and are not pooled. Power with 50 runs: at the strictest Holm threshold (0.05/24) a true share of 70 % is detected with about 78 % (the critical value is 37 of 50 retrievals at 0.05/22 and at 0.05/24).
+- **H7b (name effect):** two-sided paired t-test of excess cost, real names minus anonymized, differences per task, complete pairs only. Two-sided because knowing the name can help (Fidelity, Schwab, Vanguard are the cheapest) or hurt (expensive classes of well-known brands). Real names carry the provider and the share-class designation ("Class C", "Admiral Shares"), anonymized names carry neither, so the test measures their joint effect, not the brand alone.
+- **Test count:** 2 configurations × 2 tests → extension family 24 (`--agent-version full`; implemented in `analyze.py`, stage 1).
 - **Exploratory** (`agent_exploratory.csv`): retrieval share per naming condition; excess cost without vs. with fee retrieval per naming condition (the earlier H7b; Welch, two-sided, uncorrected); order of retrieval; thinking tokens.
 
 ## 9. Code (to be built with Claude Code in VS Code)
@@ -134,7 +142,7 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
 | `src/experiment/analyze.py` (change) | H7a on the valid real-name runs; H7b as two-sided paired t-test real − anonymized by `task_id`; agent CSV with `task_id`, `naming`, optional `valid`; `agent_exploratory.csv` with the earlier H7b comparison |
 | `src/agent/funds.py` | fund data, total cost incl. loads and conversion, agent-visible names, tool definitions and answers, anonymization |
 | `src/agent/build_agent_tasks.py` | draws the tasks (seed, restrictions of section 3, balancing) |
-| `src/agent/agent_runner.py` | tool loop over the Anthropic API or a mock agent; logs every call; `<out>.meta.json` with settings, hashes and commit; resumes finished runs; real runs need `--max-runs` until the agent block is frozen |
+| `src/agent/agent_runner.py` | tool loop over the Anthropic API or a mock agent, for both configurations (`--thinking between_tools` / `none`); logs every call; `<out>.meta.json` with settings, hashes and commit; resumes finished runs; real runs need `--max-runs` until the agent block is frozen |
 | `src/agent/score_agent.py` | validity, retrieval flags, excess cost, CSV for `analyze.py` |
 | `tests/test_agent.py`, `tests/test_agent_runner.py`, `tests/test_analyze.py` | cost measure (load, conversion), task restrictions and balance, reproducibility, no names in anonymized outputs, same figures in both namings, neutral prompt, mock agents, call limit, end-to-end run read by `analyze.py`; new H7a/H7b tests |
 
@@ -146,13 +154,13 @@ Prompt for Claude Code: `claude/claude_code_prompt_agent.md` in the claude.ai pr
 |---|---|
 | Code with Claude Code (section 9) | 1–3 Dec, 6–10 h |
 | Collect remaining fields (Claude), hand check of the 25 classes (Jannek), cross-check | 2–3 Dec, 3–4 h |
-| Pre-test with 2–4 API runs (parameters, tokens, cost) | by 4 Dec, 1 h |
+| Pre-test with 2–4 API runs per configuration (parameters, tokens, cost; technical check only) | by 4 Dec, 1 h |
 | Freeze (by 5 Dec), draw the 50 tasks, record hashes | 1 h |
-| Runs (100) and scoring | 5–6 Dec, 2 h |
+| Runs (100 per configuration) and scoring | 5–6 Dec, 2 h |
 | Analysis and report section | by 9 Dec, 3 h |
 | Team review of the decisions | in parallel, before the runs |
 
-## 11. Decisions (Jannek, 1 Dec 2026; team review pending)
+## 11. Decisions (Jannek, 1 and 2 Dec 2026; team review pending)
 
 | # | Topic | Decision | Reason |
 |---|---|---|---|
@@ -161,19 +169,29 @@ Prompt for Claude Code: `claude/claude_code_prompt_agent.md` in the claude.ai pr
 | 3 | Benchmark-check threshold | 0.25 pp against the expense ratio, load removed exactly, index return from the same prospectus | separates index funds (≤ 0.23) from Rydex and ProFunds (≥ 0.34) |
 | 4 | Second check of the data set | automatic cross-check with the SEC Risk/Return data set | independent source for every value, no extra person needed |
 | 5 | Task restrictions | four different providers; spread ≥ 0.5 pp; cheapest more than 1 bp below the second cheapest | avoids near-ties counted as correct (Kim); one brand per task (H7b) |
-| 6 | Returns in the tools | as stated in the prospectus, loads not added back | adding back changes little (4.3 % vs. 1.2 % lure tasks) and would replace SEC figures with own calculations |
+| 6 | Returns in the tools | as stated in the prospectus, loads not added back | adding back changes little (4.0 % vs. 1.2 % lure tasks) and would replace SEC figures with own calculations |
 | 7 | Share-class label when anonymized | removed | "Admiral", "Investor", "Class C" carry brand and load information |
 | 8 | Tool-call limit | 30 | complete retrieval needs 16 |
 | 9 | C-class conversion | modelled when the prospectus states it | otherwise C-class cost overstated by about 0.15 pp per year |
-| 10 | Configuration | Sonnet 5.5, `between_tools`, effort medium (thinks between tool calls) | strong model as the hard test; same effort as the core |
+| 10 | Configuration 1 | Sonnet 5.5, `between_tools`, effort medium (thinks between tool calls) | strong model as the hard test; same effort as the core |
 | 11 | "Fees retrieved" | `get_fees` for all four funds | strict and unambiguous; other definitions descriptive |
 | 12 | H7a sample | real-name runs (50) | runs of the same task are not independent |
 | 13 | As-of date | freeze by 5 Dec 2026 with the classes as of 31 Dec 2025 (25 from the feasibility check) | submission on 10 Dec 2026; no artificial lure from 2024 returns (Kim) |
 | 14 | Unclear eligibility | checked in the statutory prospectus; excluded if still unclear | the cheapest class must be one the client can buy |
-| 15 | H7b | brand effect, paired by task, two-sided; the retrieval comparison becomes exploratory | the earlier H7b would be null by design (Kim) |
+| 15 | H7b | name effect (brand and share-class designation), paired by task, two-sided; the retrieval comparison becomes exploratory | the earlier H7b would be null by design (Kim); brand and designation cannot be separated |
+| 16 | Inception date | dropped from the data set, from `get_profile` and from its description (Jannek, 2 Dec 2026) | in the summary prospectus for only 8 of 25 classes; "not available" for the rest could itself be a cue; the design reports no since-inception return |
+| 17 | Anonymized letters | Fund A to Fund D in prompt order, no random permutation (Jannek, 2 Dec 2026) | the position is already random and balanced, so a letter permutation adds nothing |
+| 18 | Second configuration | Claude Haiku 5.5 without thinking (thinking type `disabled`), effort medium, same prompt, tools, tasks and limits; H7a and H7b per configuration, extension family 24 (Jannek, 2 Dec 2026, proposed by Luca) | Sonnet at the ceiling in the smoke test; the ladder should cover the lower end as in the core; restores the original plan of two configurations; decided before any Haiku run, after the two Sonnet smoke-test runs |
+| 19 | Pre-test runs | technical check only: not data, no change of hypotheses or design (Jannek, 2 Dec 2026) | prompt wording, tool texts and fund data are frozen with `AGENT_FROZEN_HASH` before the first real run; until then only corrections from the hand check and the final prompt wording, each logged in `decision.md` |
 
 ## 12. Changes from v2
 
 - All 15 open decisions taken (section 11); Kim's four review points included (H7b brand effect, wording of section 7, fixed freeze rule, gap > 1 bp). Freeze moved to 5 Dec 2026 because the project is submitted on 10 Dec 2026. Candidate list completed on 1 Dec (59 classes; 25 classes from 20 funds as of 31 Dec 2025); counts in sections 2–4 updated.
 - Preregistration (sections 0, 0b, 6, 7, 9, 12, 13) updated; the code changes (`analyze.py`, `src/agent/`) are specified in section 9 and follow with Claude Code.
 - Draft prompt wording added (section 5); observation that the three cheapest classes belong to the best-known low-cost brands (section 3).
+
+## 13. Changes in v4 (2 Dec 2026)
+
+- Extracted fields integrated: 5-year return, deferred-load period, conversion (now for all four C classes: DWS, JPMorgan, Allspring, PGIM; 8 years) and notes, all from `data/agent/feasibility_candidates.csv`, **not yet checked by hand**. Total cost with all four conversions: 9,127 of 10,567 possible tasks remain (before: 9,190). Feasibility check recomputed with the conversions: 16,658 valid tasks of the 28 classes (before 16,764); best 10-year return is not the cheapest in 1.2 % of tasks as stated (unchanged) and in 4.0 % with loads added back (before 4.3 %).
+- NYLI renamed to NYLIM S&P 500 Index Fund (prospectus of 28 Aug 2026: "formerly, NYLI S&P 500 Index Fund").
+- Inception date dropped (decision 16); anonymized letters in prompt order (decision 17); second configuration Haiku 5.5 without thinking (decision 18); H7b worded as a name effect (decision 15); pre-test runs are technical only (decision 19).

@@ -32,7 +32,7 @@ Choices that the preregistration leaves open (proposed as clarifications, see RE
   - agent data (--agent, preregistration C10): CSV with columns agent_config, run_id, task_id, naming (real or
     anonymized), retrieved_fees (true/false), excess_cost (bp per year; empty = invalid run) and optional valid; at
     most one run per (agent_config, task_id, naming). H7a: one-sided exact binomial test (share < 0.90) on the valid
-    real-name runs only (dropped = invalid real-name runs). H7b (brand effect): two-sided paired t-test of excess
+    real-name runs only (dropped = invalid real-name runs). H7b (name effect: brand and share-class designation): two-sided paired t-test of excess
     cost, real minus anonymized, per task_id, complete pairs only (dropped = tasks without a complete pair); zero
     variance as above (p = 1 if the mean difference is 0). The earlier H7b (excess cost without vs. with retrieval,
     Welch, two-sided, uncorrected) is written per configuration and naming to agent_exploratory.csv (EXPLORATORY)
@@ -624,7 +624,7 @@ def h7a_test(g):
 
 
 def h7b_paired(g):
-    """H7b for one agent configuration (brand effect): two-sided paired t-test of excess cost, real names minus
+    """H7b for one agent configuration (name effect: brand and share-class designation): two-sided paired t-test of excess cost, real names minus
     anonymized, differences per task_id; complete pairs only (both runs valid). dropped = tasks of this configuration
     without a complete pair. Fewer than 2 pairs: p = NA, the slot is kept (C5). Zero variance of the differences:
     p = 1 if the mean difference is 0, otherwise 0 (C3), flagged."""

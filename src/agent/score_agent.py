@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 """score_agent.py - scores the runs of agent_runner.py (docs/agent_design.md, section 6; preregistration section 13, C10).
 
-  python src/agent/score_agent.py runs.jsonl [more_runs.jsonl ...] --out agent_runs.csv
-         [--tasks data/agent/tasks_prototype.jsonl] [--funds data/agent/funds_prototype.csv] [--agent-config sonnet_agent]
+  python src/agent/score_agent.py runs_sonnet.jsonl runs_haiku.jsonl --out agent_runs.csv
+         [--tasks data/agent/tasks_prototype.jsonl] [--funds data/agent/funds_prototype.csv] [--agent-config NAME]
 
-One row per run (task x naming). The first columns are the format that `analyze.py --agent` reads:
+One row per run (task x naming x configuration). The agent_config of a run follows from its model and thinking
+(AGENT_CONFIGS):
+  claude-sonnet-5-5 + between_tools -> agent_sonnet_between_tools
+  claude-haiku-5-5  + none          -> agent_haiku_none
+(mock runs without --model: mock_<thinking>; a mock run with --model claude-haiku-5-5 --thinking none gets the Haiku name). A file with two configurations gives the 2
+agent configurations that `analyze.py --agent-version full` expects (extension family 24). --agent-config NAME forces
+one name for all runs (only for runs of a single configuration). The names are free labels for analyze.py; it only
+counts them. The first columns are the format that `analyze.py --agent` reads:
   agent_config, run_id, task_id, naming (real|anonymized), retrieved_fees, excess_cost, valid
 excess_cost is EMPTY for an invalid run. Further (descriptive) columns:
   invalid_reason   run status other than ok (e.g. "run status tool_call_limit"), else the reason of
@@ -37,7 +44,8 @@ import build_agent_tasks as B  # noqa: E402
 import funds as F  # noqa: E402
 import score_runs  # noqa: E402
 
-AGENT_CONFIG = "sonnet_agent"
+AGENT_CONFIGS = {("claude-sonnet-5-5", "between_tools"): "agent_sonnet_between_tools",
+                 ("claude-haiku-5-5", "none"): "agent_haiku_none"}
 CORRECT_BP = 1.0
 TOOL_LETTER = {"get_fees": "F", "get_performance": "P", "get_profile": "R", "get_prospectus_summary": "S"}
 COLUMNS = ["agent_config", "run_id", "task_id", "naming", "retrieved_fees", "excess_cost", "valid", "invalid_reason",
@@ -49,10 +57,22 @@ class ScoreError(Exception):
     """Input problem that must stop the scoring."""
 
 
-def score_run(rec, task, funds, agent_config=AGENT_CONFIG):
+def agent_config_of(rec):
+    """agent_config name of a run record from its model and thinking (see AGENT_CONFIGS)."""
+    key = (rec.get("model"), rec.get("thinking"))
+    if key in AGENT_CONFIGS:
+        return AGENT_CONFIGS[key]
+    if key[0] == "mock" and key[1]:
+        return f"mock_{key[1]}"
+    raise ScoreError(f"{rec.get('task_id')} {rec.get('naming')}: no agent_config name for model {key[0]!r} with "
+                     f"thinking {key[1]!r}; known: {sorted(AGENT_CONFIGS)}; or pass --agent-config")
+
+
+def score_run(rec, task, funds, agent_config=None):
     """One output row (dict with COLUMNS) for one run record."""
+    agent_config = agent_config or agent_config_of(rec)
     ids, naming = task["class_ids"], rec["naming"]
-    names = F.visible_names(ids, funds, naming, task["letters"])
+    names = F.visible_names(ids, funds, naming)
     if rec.get("names") != names:
         raise ScoreError(f"{rec['task_id']} {naming}: the names in the run differ from the task file")
     calls = [c for c in rec["calls"] if c.get("executed", True)]
@@ -84,27 +104,35 @@ def score_run(rec, task, funds, agent_config=AGENT_CONFIG):
     return row
 
 
-def load_runs(paths):
-    runs = {}
+def load_runs(paths, agent_config=None):
+    """{(agent_config, task_id, naming): record}. At most one run per key; with agent_config given, all runs must be of
+    one configuration (model and thinking) and get that name."""
+    runs, models = {}, set()
     for path in paths:
         for line in open(path, encoding="utf-8"):
             if not line.strip():
                 continue
             rec = json.loads(line)
-            key = (rec["task_id"], rec["naming"])
+            models.add((rec.get("model"), rec.get("thinking")))
+            if agent_config and len(models) > 1:
+                raise ScoreError(f"--agent-config {agent_config} forces one name, but the runs have {len(models)} "
+                                 f"configurations (model, thinking): {sorted(models, key=str)}")
+            key = (agent_config or agent_config_of(rec), rec["task_id"], rec["naming"])
             if key in runs:
-                raise ScoreError(f"more than one run for {key[0]} {key[1]} (also in {path})")
+                raise ScoreError(f"more than one run for {key[1]} {key[2]} of {key[0]} (also in {path})")
             runs[key] = rec
     return runs
 
 
-def score_all(runs, tasks, funds, agent_config=AGENT_CONFIG):
+def score_all(runs, tasks, funds):
+    """Rows for every run of {(agent_config, task_id, naming): record}, per configuration in task order."""
     by_id = {t["task_id"]: t for t in tasks}
-    unknown = sorted({k[0] for k in runs} - set(by_id))
+    unknown = sorted({k[1] for k in runs} - set(by_id))
     if unknown:
         raise ScoreError(f"runs for tasks that are not in the task file: {unknown[:5]}")
-    return [score_run(runs[(t["task_id"], n)], t, funds, agent_config)
-            for t in tasks for n in F.NAMINGS if (t["task_id"], n) in runs]
+    configs = sorted({k[0] for k in runs})
+    return [score_run(runs[(c, t["task_id"], n)], t, funds, c)
+            for c in configs for t in tasks for n in F.NAMINGS if (c, t["task_id"], n) in runs]
 
 
 def write_csv(rows, path):
@@ -115,15 +143,17 @@ def write_csv(rows, path):
 
 
 def summary(rows, n_tasks):
-    lines = [f"{len(rows)} runs scored of {2 * n_tasks} expected ({n_tasks} tasks x 2 namings)"]
-    for naming in F.NAMINGS:
-        g = [r for r in rows if r["naming"] == naming]
+    configs = sorted({r["agent_config"] for r in rows})
+    lines = [f"{len(rows)} runs scored of {2 * n_tasks * max(len(configs), 1)} expected "
+             f"({n_tasks} tasks x 2 namings x {len(configs)} configuration(s): {', '.join(configs)})"]
+    for config, naming in [(c, n) for c in configs for n in F.NAMINGS]:
+        g = [r for r in rows if r["naming"] == naming and r["agent_config"] == config]
         if not g:
             continue
         v = [r for r in g if r["valid"]]
         reasons = Counter(r["invalid_reason"] for r in g if not r["valid"])
         mean = lambda xs: sum(xs) / len(xs) if xs else float("nan")          # noqa: E731
-        lines.append(f"{naming}: {len(g)} runs, {len(v)} valid" + (f" ({dict(reasons)})" if reasons else "")
+        lines.append(f"{config} {naming}: {len(g)} runs, {len(v)} valid" + (f" ({dict(reasons)})" if reasons else "")
                      + f"; fees retrieved for all four in {sum(r['retrieved_fees'] for r in g)} of {len(g)} runs"
                      + f"; mean excess cost {mean([r['excess_cost'] for r in v]):.2f} bp; correct "
                      f"{sum(r['correct'] for r in v)} of {len(v)}; mean tool calls {mean([r['n_tool_calls'] for r in g]):.1f}"
@@ -136,18 +166,21 @@ def main(argv=None):
     ap.add_argument("runs", nargs="+", help="result files of agent_runner.py")
     ap.add_argument("--tasks", default=str(B.DEFAULT_OUT))
     ap.add_argument("--funds", default=str(F.PROTOTYPE))
-    ap.add_argument("--agent-config", default=AGENT_CONFIG)
+    ap.add_argument("--agent-config", default=None, help="force one name for the runs of a single configuration "
+                    "(default: from model and thinking of each run)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     try:
         funds = F.load_funds(a.funds)
         _, tasks = B.load_tasks(a.tasks, a.funds)
-        rows = score_all(load_runs(a.runs), tasks, funds, a.agent_config)
+        rows = score_all(load_runs(a.runs, a.agent_config), tasks, funds)
     except (F.FundDataError, B.TaskError, ScoreError, OSError) as e:
         sys.exit(f"ERROR: {e}")
     write_csv(rows, a.out)
     print("\n".join(summary(rows, len(tasks))))
-    print(f"wrote {a.out}; read it with: python src/experiment/analyze.py ... --agent-version reduced --agent {a.out}")
+    n = len({r["agent_config"] for r in rows})
+    print(f"wrote {a.out}; read it with: python src/experiment/analyze.py ... --agent-version "
+          f"{'full' if n == 2 else 'reduced' if n == 1 else '?'} --agent {a.out}")
 
 
 if __name__ == "__main__":
