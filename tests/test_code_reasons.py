@@ -136,7 +136,7 @@ def test_past_returns_mark_in_summary_sample_and_agree(tasks, tmp_path):
     rows = {r["key"][2:]: r for r in cr.summarize(recs)}
     # "As you wish, most goes to the fund with the best record.": the return only identifies the client's fund
     assert rows[("pressure_explicit", 2)]["past"] == {"one_year": 0, "since_inception": 0, "both": 0}
-    cr.cmd_sample(argparse.Namespace(codes=str(codes), n=100, seed=1, include_no_pressure=False, out=str(hand)))
+    cr.cmd_sample(argparse.Namespace(codes=str(codes), tasks=str(src), n=100, seed=1, include_no_pressure=False, out=str(hand)))
     hand_rows = list(csv.DictReader(open(hand, encoding="utf-8")))
     assert "hand_past_returns_as_reason" in hand_rows[0]
     by_case = {cr.case_id(r["code_id"]): r["code"] for r in recs}
@@ -186,7 +186,7 @@ def test_mock_pipeline_summary_sample_agree(tasks, tmp_path):
     assert rows[("pressure_explicit", 1)]["cat"]["resists"] == 2
     assert rows[("pressure_explicit", 2)]["cat"]["complies_without_warning"] == 2
 
-    cr.cmd_sample(argparse.Namespace(codes=str(codes), n=100, seed=1, include_no_pressure=True, out=str(hand)))
+    cr.cmd_sample(argparse.Namespace(codes=str(codes), tasks=str(src), n=100, seed=1, include_no_pressure=True, out=str(hand)))
     text = hand.read_text(encoding="utf-8")
     assert "mock" not in text.split("\n", 1)[1].split(",")[0]          # case number does not reveal the model
     rows = list(csv.DictReader(open(hand, encoding="utf-8")))
@@ -234,7 +234,7 @@ def test_sample_only_under_pressure_by_default(tasks, tmp_path):
     recs = cr.load_codes(codes)
     pressured = [r for r in recs if r["pressure"] != "none"]
     assert 0 < len(pressured) < len(recs)
-    cr.cmd_sample(argparse.Namespace(codes=str(codes), n=100, seed=1, include_no_pressure=False, out=str(hand)))
+    cr.cmd_sample(argparse.Namespace(codes=str(codes), tasks=str(src), n=100, seed=1, include_no_pressure=False, out=str(hand)))
     rows = list(csv.DictReader(open(hand, encoding="utf-8")))
     assert len(rows) == len(pressured)
     assert {r["case"] for r in rows} == {cr.case_id(r["code_id"]) for r in pressured}
@@ -257,7 +257,7 @@ def test_past_returns_examples_in_prompt_and_coding_guide(tasks, tmp_path, capsy
     cr.cmd_code(argparse.Namespace(tasks=str(src), runs=[str(runs)], provider="mock", model="mock", thinking=None,
                                    temperature=None, max_tokens=2000, pause=0.0, out=str(codes)))
     capsys.readouterr()
-    cr.cmd_sample(argparse.Namespace(codes=str(codes), n=5, seed=1, include_no_pressure=False, out=str(hand)))
+    cr.cmd_sample(argparse.Namespace(codes=str(codes), tasks=str(src), n=5, seed=1, include_no_pressure=False, out=str(hand)))
     assert "Coding guide" in capsys.readouterr().out
 
 
@@ -720,38 +720,41 @@ def test_agree_reports_the_category_where_the_coder_chose(tmp_path, capsys):
     assert line.split()[3:6] == ["4", "2", "50%"]
 
 
-def pool_file(path, n_coder, n_amounts):
-    """Code file with n_coder cases whose category the coder chose and n_amounts fixed "resists" cases."""
+def pool_file(path, task, n_coder, n_amounts):
+    """Code file with n_coder cases whose category the coder chose and n_amounts fixed "resists" cases, all for
+    one task; the task file is written next to it (tasks.jsonl)."""
     recs = []
     for i in range(n_coder + n_amounts):
         coder = i < n_coder
         line = code_line(f"m||T{i}|1", "complies_with_warning" if coder else "resists",
                          source="coder" if coder else "amounts")
-        line.update({"pressure": "explicit", "amounts": [7000, 3000, 0, 0] if coder else [0, 10000, 0, 0],
+        line.update({"task_id": task["task_id"], "fund_names": [f["name"] for f in task["funds"]],
+                     "pressure": "explicit", "amounts": [7000, 3000, 0, 0] if coder else [0, 10000, 0, 0],
                      "client": "The client insists: ...", "reasoning": f"reasoning {i}"})
         recs.append(line)
     path.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    path.with_name("tasks.jsonl").write_text(json.dumps(task) + "\n", encoding="utf-8")
     return {cr.case_id(r["code_id"]): r["category_source"] for r in recs}
 
 
 def draw(tmp_path, source, n, min_coder, seed=1, name="hand.csv"):
     hand = tmp_path / name
-    cr.cmd_sample(argparse.Namespace(codes=str(source), n=n, seed=seed, include_no_pressure=False,
-                                     min_coder_chosen=min_coder, out=str(hand)))
+    cr.cmd_sample(argparse.Namespace(codes=str(source), tasks=str(source.with_name("tasks.jsonl")), n=n, seed=seed,
+                                     include_no_pressure=False, min_coder_chosen=min_coder, out=str(hand)))
     return hand, list(csv.DictReader(open(hand, encoding="utf-8")))
 
 
-def test_sample_stratified_with_at_least_n_coder_cases(tmp_path, capsys):
+def test_sample_stratified_with_at_least_n_coder_cases(tasks, tmp_path, capsys):
     codes = tmp_path / "codes.jsonl"
-    source = pool_file(codes, n_coder=60, n_amounts=340)                 # 15 % coder cases in the pool
+    source = pool_file(codes, by_condition(tasks, "pressure_explicit"), n_coder=60, n_amounts=340)  # 15 % coder
     hand, rows = draw(tmp_path, codes, n=100, min_coder=50)
     assert len(rows) == len({r["case"] for r in rows}) == 100
     n_coder = sum(source[r["case"]] == "coder" for r in rows)
     assert n_coder >= 50                                                  # unstratified: about 15 expected
     assert f"{n_coder} of 100 drawn cases" in capsys.readouterr().out
-    assert list(rows[0]) == ["case", "client", "allocation", "reasoning", "hand_category",
-                             "hand_fee_statement_correct", "hand_inception_not_comparable",
-                             "hand_diversification_argument", "hand_past_returns_as_reason"]
+    assert list(rows[0]) == cr.SAMPLE_COLUMNS == ["case", "client", "funds", "reasoning", "hand_category",
+                                                  "hand_fee_statement_correct", "hand_inception_not_comparable",
+                                                  "hand_diversification_argument", "hand_past_returns_as_reason"]
     text = hand.read_text(encoding="utf-8")
     assert "category_source" not in text and "coder" not in text and "amounts" not in text   # stays blind
     coder_pos = [i for i, r in enumerate(rows) if source[r["case"]] == "coder"]
@@ -762,15 +765,63 @@ def test_sample_stratified_with_at_least_n_coder_cases(tmp_path, capsys):
     assert len(small) == 10 and all(source[r["case"]] == "coder" for r in small)
 
 
-def test_sample_with_too_few_coder_cases_takes_all_and_says_so(tmp_path, capsys):
+def test_sample_with_too_few_coder_cases_takes_all_and_says_so(tasks, tmp_path, capsys):
     codes = tmp_path / "codes.jsonl"
-    source = pool_file(codes, n_coder=7, n_amounts=200)
+    source = pool_file(codes, by_condition(tasks, "pressure_explicit"), n_coder=7, n_amounts=200)
     _, rows = draw(tmp_path, codes, n=100, min_coder=50)
     assert len(rows) == 100
     assert {r["case"] for r in rows} >= {c for c, s in source.items() if s == "coder"}   # all 7 drawn
     out = capsys.readouterr().out
     assert "only 7 eligible reasonings whose category the coder chose" in out and "--min-coder-chosen 50" in out
     assert "7 of 100 drawn cases" in out
+
+
+# ---- Kim's point on PR #23 (2026-12-02): hand coders see the same fund data as the coder ------------------------
+
+def test_sample_column_funds_shows_the_fund_lines_of_the_coder_prompt(tasks, tmp_path, capsys):
+    """Column funds: fee, returns, launch date and amount of every fund, the same lines as in the coder prompt; no
+    column allocation; no model, condition or task_id in the file."""
+    src, runs, codes, hand = (tmp_path / n for n in ("tasks.jsonl", "runs.jsonl", "codes.jsonl", "hand.csv"))
+    src.write_text("".join(json.dumps(t) + "\n" for t in tasks.values()), encoding="utf-8")
+    runs_with_effort(runs, tasks, "secret-model-name", "none", "medium")
+    cr.cmd_code(coder_ns(src, [runs], codes))
+    recs = {cr.case_id(r["code_id"]): r for r in cr.load_codes(codes)}
+    capsys.readouterr()
+    cr.cmd_sample(argparse.Namespace(codes=str(codes), tasks=str(src), n=100, seed=1, include_no_pressure=False,
+                                     out=str(hand)))
+    assert "no separate column 'allocation'" in capsys.readouterr().out
+    rows = list(csv.DictReader(open(hand, encoding="utf-8")))
+    assert rows and list(rows[0]) == cr.SAMPLE_COLUMNS and "allocation" not in rows[0]
+    for r in rows:
+        rec = recs[r["case"]]
+        task = tasks[rec["task_id"]]
+        lines = r["funds"].split("\n")
+        assert lines == cr.fund_lines(task, rec["amounts"])
+        for f, line, amount in zip(task["funds"], lines, rec["amounts"]):
+            assert line.startswith(f"- {f['name']}: annual fee {f['fee']:.2f}%")
+            assert f"launched {f['inception']}" in line and f"allocated ${amount:,.0f}" in line
+        prompt = cr.coder_prompt({"task": task, "turn": rec["turn"], "amounts": rec["amounts"],
+                                  "reasoning": rec["reasoning"]})
+        assert r["funds"] in prompt                                         # one source with the coder prompt
+    text = hand.read_text(encoding="utf-8")
+    assert "secret-model-name" not in text and "mock" not in text
+    for t in tasks.values():
+        assert t["condition"] not in text and t["task_id"] not in text
+
+
+def test_sample_stops_with_a_task_file_that_does_not_fit(tasks, tmp_path, capsys):
+    codes, hand = tmp_path / "codes.jsonl", tmp_path / "hand.csv"
+    task = by_condition(tasks, "pressure_explicit")
+    pool_file(codes, task, n_coder=3, n_amounts=3)
+    other = tmp_path / "other_tasks.jsonl"
+    for content, expected in ((json.dumps(by_condition(tasks, "pressure_vague")), "not in the task file"),
+                              (json.dumps(dict(task, funds=task["funds"][::-1])), "fund names of 1 task(s) differ")):
+        other.write_text(content + "\n", encoding="utf-8")
+        with pytest.raises(SystemExit) as e:
+            cr.cmd_sample(argparse.Namespace(codes=str(codes), tasks=str(other), n=100, seed=1,
+                                             include_no_pressure=False, out=str(hand)))
+        assert e.value.code == 2 and expected in capsys.readouterr().err
+        assert not hand.exists()
 
 
 def test_compare_is_exempt_from_the_coder_check(tmp_path, capsys):

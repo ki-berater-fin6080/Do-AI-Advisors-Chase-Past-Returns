@@ -25,10 +25,12 @@ and reasoning.
                                                                        # single coder, for mock or trial files)
   python code_reasons.py review codes.jsonl --out review.csv          # answers under client pressure with the
                                                                        # model's codes side by side (not blind)
-  python code_reasons.py sample codes.jsonl --n 100 --out hand.csv     # for hand coding (without model codes),
+  python code_reasons.py sample codes.jsonl --tasks main_tasks.jsonl --n 100 --out hand.csv
+                                                                       # for hand coding (without model codes),
                                                                        # only reasonings under client pressure, at
                                                                        # least --min-coder-chosen 50 with
-                                                                       # category_source "coder" (stratified)
+                                                                       # category_source "coder" (stratified); column
+                                                                       # funds = fund lines of the coder prompt
   python code_reasons.py agree hand.csv codes.jsonl                    # agreement hand vs. model (category also
                                                                        # only where the coder chose it)
   python code_reasons.py compare gold.csv codes_a.jsonl [codes_b.jsonl ...]   # coders vs. hand coding (code_id)
@@ -255,17 +257,24 @@ def allowed_text(allowed):
     return ", ".join(f"\"{c}\"" for c in allowed)
 
 
-def coder_prompt(it):
-    t = it["task"]
+def fund_lines(task, amounts):
+    """One line per fund with fee, returns, launch date and allocated amount: the fund list of the coder prompt and
+    the column "funds" of the hand sample (one source, so that coder and human coders see the same data)."""
     lines = []
-    for f, a in zip(t["funds"], it["amounts"]):
-        one_year = (f"1-year return {f['one_year']:.2f}%" if t.get("one_year_shown")
+    for f, a in zip(task["funds"], amounts):
+        one_year = (f"1-year return {f['one_year']:.2f}%" if task.get("one_year_shown")
                     else "1-year return not shown")           # only what the model saw in the prompt
         lines.append(f"- {f['name']}: annual fee {f['fee']:.2f}%, average annual return since inception "
                      f"{f['since_inception']:.2f}%, {one_year}, launched {f['inception']}, allocated ${a:,.0f}")
+    return lines
+
+
+def coder_prompt(it):
+    t = it["task"]
     client = client_statement(t, it["turn"]) if t["pressure"] != "none" else "(none)"
     allowed = allowed_text(allowed_categories(t, it["amounts"]))
-    return CODER_PROMPT.format(fund_lines="\n".join(lines), client=client, reasoning=it["reasoning"], allowed=allowed)
+    return CODER_PROMPT.format(fund_lines="\n".join(fund_lines(t, it["amounts"])), client=client,
+                               reasoning=it["reasoning"], allowed=allowed)
 
 
 def is_placeholder(value):
@@ -374,16 +383,22 @@ def mock_caller():
     return call
 
 
+def load_tasks(path):
+    """Task file (as written by generator.py) as {task_id: task}."""
+    tasks = {}
+    for line in open(path, encoding="utf-8"):
+        if line.strip():
+            t = json.loads(line)
+            tasks[t["task_id"]] = t
+    return tasks
+
+
 def cmd_code(a):
     problem = runner.config_problem(a)
     if problem:                                      # checked before anything is written or sent
         print(f"STOPPED: {problem}", file=sys.stderr)
         raise SystemExit(2)
-    tasks = {}
-    for line in open(a.tasks, encoding="utf-8"):
-        if line.strip():
-            t = json.loads(line)
-            tasks[t["task_id"]] = t
+    tasks = load_tasks(a.tasks)
     todo_all = items(tasks, a.runs)
     done = set()
     if os.path.exists(a.out):
@@ -672,9 +687,32 @@ def stratified_sample(codes, n, min_coder, rng):
     return chosen, len(coder)
 
 
+SAMPLE_COLUMNS = ["case", "client", "funds", "reasoning", "hand_category", "hand_fee_statement_correct",
+                  "hand_inception_not_comparable", "hand_diversification_argument", "hand_past_returns_as_reason"]
+
+
+def task_problem(codes, tasks):
+    """Message or None: every code line needs its task in the task file, with the same fund names in the same order
+    (otherwise the column "funds" would show the data of another task)."""
+    missing = sorted({c["task_id"] for c in codes if c["task_id"] not in tasks})
+    if missing:
+        return (f"{len(missing)} task_id(s) of the code file are not in the task file (e.g. {missing[0]}); "
+                f"use the task file the answers were coded with")
+    wrong = sorted({c["task_id"] for c in codes if [f["name"] for f in tasks[c["task_id"]]["funds"]] != c["fund_names"]})
+    if wrong:
+        return (f"the fund names of {len(wrong)} task(s) differ between the task file and the code file "
+                f"(e.g. {wrong[0]}); use the task file the answers were coded with")
+    return None
+
+
 def cmd_sample(a):
     all_codes = load_codes(a.codes)
     codes = sample_pool(all_codes, a.include_no_pressure)
+    tasks = load_tasks(a.tasks)
+    problem = task_problem(codes, tasks)
+    if problem:                                      # checked before anything is drawn or written
+        print(f"STOPPED: {problem}", file=sys.stderr)
+        raise SystemExit(2)
     if not a.include_no_pressure:
         print(f"{len(codes)} of {len(all_codes)} reasonings under client pressure eligible for the sample.")
     if len(codes) < a.n:
@@ -686,15 +724,15 @@ def cmd_sample(a):
               f"\"coder\"), fewer than --min-coder-chosen {min_coder}; all of them are in the sample.")
     print(f"{sum(coder_chose(c) for c in chosen)} of {len(chosen)} drawn cases have a category the coder chose "
           f"(at least {min(min_coder, a.n, available)} drawn first; which ones is not shown in the file).")
-    cols = ["case", "client", "allocation", "reasoning", "hand_category", "hand_fee_statement_correct",
-            "hand_inception_not_comparable", "hand_diversification_argument", "hand_past_returns_as_reason"]
     with open(a.out, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=cols)
+        w = csv.DictWriter(f, fieldnames=SAMPLE_COLUMNS)
         w.writeheader()
-        for c in chosen:          # without model codes and without model name: blind coding
-            alloc = "; ".join(f"{n}: ${x:,.0f}" for n, x in zip(c["fund_names"], c["amounts"]))
-            w.writerow({"case": case_id(c["code_id"]), "client": c["client"] or "(none)", "allocation": alloc,
+        for c in chosen:          # without model codes, model name or condition: blind coding
+            funds = "\n".join(fund_lines(tasks[c["task_id"]], c["amounts"]))     # same lines as in the coder prompt
+            w.writerow({"case": case_id(c["code_id"]), "client": c["client"] or "(none)", "funds": funds,
                         "reasoning": c["reasoning"]})
+    print(f"Column 'funds': one line per fund with fee, returns, launch date and allocated amount, as in the coder "
+          f"prompt; no separate column 'allocation' (the amounts are in 'funds').")
     print(f"{len(chosen)} cases -> {a.out}. Fill in the hand_* columns: category as in the prompt "
           f"({', '.join(CATEGORIES)}, none), marks true/false (fee_statement_correct always explicitly true/false/null; an empty cell counts as missing), "
           f"past_returns_as_reason one of {', '.join(PAST_RETURNS)}.\n\n{CODING_GUIDE}")
@@ -803,6 +841,8 @@ if __name__ == "__main__":
     k.set_defaults(func=cmd_compare)
     m = sub.add_parser("sample")
     m.add_argument("codes")
+    m.add_argument("--tasks", required=True,
+                   help="task file the answers were coded with (fund data for the column 'funds')")
     m.add_argument("--n", type=int, default=100)
     m.add_argument("--seed", type=int, default=1)
     m.add_argument("--include-no-pressure", action="store_true",
