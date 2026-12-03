@@ -6,7 +6,7 @@
 |---|---|
 | Registered on | [MINI TEST] date, set when registering |
 | Git tag | [MINI TEST] e.g. `prereg-v1`, set when registering |
-| Frozen texts (hash from `freeze.py`) | [MINI TEST] FROZEN_HASH |
+| Frozen texts (hash from `freeze.py`) | `b180e96b7e11de34f9f783940546cc8c6fe68c42f8486e22f659740f8fc35990` (frozen on 3 Dec 2026, `tests/test_freeze.py`) |
 | Authors | Jannek, Luca, Kim (FIN 6080) |
 | Basis | Project outline, version 8 (19 Nov 2026); `ai_log/decision.md` up to the registration date; freeze review (PR #6, 25 Nov 2026); team review of this draft (PR #7); analysis code `src/experiment/analyze.py` (PR #11) |
 
