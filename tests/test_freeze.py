@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "src" / "experiment"))
 
 import freeze  # noqa: E402
 
-FROZEN_HASH = None
+FROZEN_HASH = "b180e96b7e11de34f9f783940546cc8c6fe68c42f8486e22f659740f8fc35990"  # frozen on 2026-12-03, A–H approved by all three (PR #23)
 
 
 def test_texts_unchanged_since_freeze():
