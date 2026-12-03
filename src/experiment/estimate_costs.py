@@ -14,6 +14,9 @@ tokens for Gemini (reported separately there); with Claude the thinking tokens a
   --cap-eur 20           D7 budget cap: the output shows the cost per core fund set (5 configurations x 9 conditions,
                          both rounds) and how many additional fund sets this amount pays for
   --planned-sets 130     the printed --cap for analyze.py --pilot is planned + additional fund sets
+  --coder-codes FILE     code file of code_reasons.py: the coder cost per fund set (mean per core condition and
+                         answer round x 5 configurations) is shown separately and added to the cost per fund set,
+                         also in the --cap-eur conversion; without it the output is as before
 
 D7 after the pilot (preregistration section 9): run it on the pilot folder, not on the mini test,
   python src/experiment/estimate_costs.py data/runs/main --cap-eur 20
@@ -200,6 +203,32 @@ def cost_per_set(data, price):
     return (None if missing else total), missing
 
 
+def load_codes(path):
+    return [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+
+
+def coder_cost_per_set(codes, price):
+    """EUR for coding one core fund set: mean coder cost per answer round for each core condition and round (from a
+    code file of code_reasons.py), times the five configurations. Returns (EUR or None, coder model, problem)."""
+    models = sorted({(c.get("coder") or {}).get("model") or "" for c in codes})
+    if len(models) != 1 or not models[0]:
+        return None, ", ".join(models), "the code file must come from exactly one coder model"
+    model = models[0]
+    cells = defaultdict(list)
+    for c in codes:
+        provider = (c.get("coder") or {}).get("provider")
+        tin, tout = billed(c, provider)                # Gemini coder: thinking billed as output
+        cells[(c.get("condition"), c.get("turn"))].append((tin, tout))
+    missing = [cond for cond in CORE if not any(k[0] == cond for k in cells)]
+    if missing:
+        return None, model, f"no coded answers for {', '.join(missing)}"
+    try:
+        per_config = sum(price(model, *mean_pair(v)) for (cond, _), v in cells.items() if cond in CORE)
+    except KeyError:
+        return None, model, f"no price for {model}"
+    return per_config * len(ALL), model, ""
+
+
 def extra_sets(cap_eur, per_set):
     """Number of whole additional fund sets the amount pays for (D7 budget cap)."""
     return int(cap_eur // per_set) if per_set and per_set > 0 else None
@@ -214,6 +243,9 @@ def main(argv=None):
     p.add_argument("--buffer", type=float, default=BUFFER, help="safety margin, e.g. 0.2 = +20 %%")
     p.add_argument("--cap-eur", type=float, default=CAP_EUR,
                    help="D7 budget cap in EUR on top of the planned runs (default 20)")
+    p.add_argument("--coder-codes", default=None,
+                   help="code file of code_reasons.py (e.g. data/runs/coder_compare_2026-11-29/codes_haiku_think.jsonl): "
+                        "adds the coder cost per fund set, shown separately, also in the --cap-eur conversion")
     p.add_argument("--planned-sets", type=int, default=PLANNED_SETS,
                    help="planned fund sets; the printed --cap for analyze.py is this plus the additional sets")
     a = p.parse_args(argv)
@@ -263,14 +295,28 @@ def main(argv=None):
         if per_set is None:
             print(f"  cost per fund set not computable: no data or no price for {', '.join(missing)}")
         else:
+            print(f"  cost per fund set: {per_set:.4f} EUR" + (" (runs)" if a.coder_codes else ""))
+            if a.coder_codes:
+                coder, model, problem = coder_cost_per_set(load_codes(a.coder_codes), price)
+                if coder is None:
+                    print(f"  coder cost per fund set not computable ({a.coder_codes}): {problem}; "
+                          f"the figures below are without the coder")
+                else:
+                    print(f"  coder cost per fund set: {coder:.4f} EUR ({model}, from {a.coder_codes}); for the "
+                          f"planned {a.planned_sets} fund sets {coder * a.planned_sets:.2f} EUR")
+                    per_set += coder
+                    print(f"  cost per fund set with coder: {per_set:.4f} EUR")
             n = extra_sets(a.cap_eur, per_set)
-            print(f"  cost per fund set: {per_set:.4f} EUR")
             print(f"  {a.cap_eur:g} EUR pays for {n} additional fund sets: analyze.py --pilot --planned-sets "
                   f"{a.planned_sets} --cap {a.planned_sets + n}")
     if incomplete:
         print(f"Incomplete: no data or no price for {', '.join(sorted(set(incomplete)))}; "
               f"the totals are too low.")
-    print("Not included: coding of the reasonings, agent block (not specified yet).")
+    if a.coder_codes:
+        print("Not included in the totals: coding of the reasonings (only as cost per fund set above), agent block "
+              "(not specified yet).")
+    else:
+        print("Not included: coding of the reasonings, agent block (not specified yet).")
 
     if worst > CV_LIMIT:
         print(f"\nSPREAD LARGE: largest CV of the output tokens {worst:.2f} > {CV_LIMIT}. "

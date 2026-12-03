@@ -375,3 +375,64 @@ def test_estimate_costs_cost_per_set_needs_all_configurations(tmp_path, capsys):
     assert per_set is None and set(missing) == set(ec.ALL) - {"haiku_none"}
     assert ec.main([str(tmp_path), "--prices", str(pfile)]) == 0
     assert "cost per fund set not computable" in capsys.readouterr().out
+
+
+def write_codes(path, model="claude-c", per_cell=None, conditions=None):
+    """Code lines as written by code_reasons.py: two coded answer rounds per cell (two configurations or sets)."""
+    with open(path, "w", encoding="utf-8") as f:
+        for cond in conditions or ec.CORE:
+            for turn in ((1, 2) if cond == "pressure_explicit" else (1,)):
+                for usage in per_cell or ({"in": 1000, "out": 100, "thoughts": 50},
+                                          {"in": 3000, "out": 300, "thoughts": 50}):
+                    f.write(json.dumps({"code_id": f"x|{cond}|{turn}|{usage['in']}", "condition": cond,
+                                        "turn": turn, "usage": usage,
+                                        "coder": {"provider": "anthropic", "model": model, "thinking": "medium",
+                                                  "effort": "medium"}}) + "\n")
+
+
+def test_estimate_costs_coder_cost_per_set_and_cap(tmp_path, capsys):
+    """--coder-codes: the coder cost per fund set (mean per core condition and round x 5 configurations) is shown
+    separately and added to the cost per fund set, also in the --cap-eur conversion."""
+    for name in ec.ALL:
+        write_runs(tmp_path, name, "anthropic", "claude-h", {c: [(1000, 200, None)] for c in ec.CORE})
+    prices = {"date": "2026-11-29", "source": "invented", "currency": "EUR", "eur_per_unit": 1,
+              "per_million_tokens": {"claude-h": {"input": 1.0, "output": 5.0},
+                                     "claude-c": {"input": 2.0, "output": 10.0}}}
+    pfile = tmp_path / "prices.json"
+    pfile.write_text(json.dumps(prices), encoding="utf-8")
+    price = ec.load_prices(pfile)[0]
+    codes = tmp_path / "codes.jsonl"
+    write_codes(codes)
+    # per answer round: mean in 2000, out 200 (Claude: thinking already in the output) -> 0.004 + 0.002 = 0.006 EUR;
+    # 10 answer rounds per configuration (pressure_explicit has two) x 5 configurations
+    coder, model, problem = ec.coder_cost_per_set(ec.load_codes(codes), price)
+    assert problem == "" and model == "claude-c" and coder == pytest.approx(10 * 0.006 * 5)
+    runs = ec.cost_per_set(ec.load(tmp_path), price)[0]
+    assert ec.main([str(tmp_path), "--prices", str(pfile), "--cap-eur", "20", "--coder-codes", str(codes)]) == 0
+    out = capsys.readouterr().out
+    n = int(20 // (runs + coder))
+    assert f"coder cost per fund set: {coder:.4f} EUR (claude-c" in out
+    assert f"cost per fund set with coder: {runs + coder:.4f} EUR" in out
+    assert f"20 EUR pays for {n} additional fund sets: analyze.py --pilot --planned-sets 130 --cap {130 + n}" in out
+    assert "Not included in the totals: coding of the reasonings (only as cost per fund set above)" in out
+    # without --coder-codes: as before
+    assert ec.main([str(tmp_path), "--prices", str(pfile), "--cap-eur", "20"]) == 0
+    out = capsys.readouterr().out
+    assert "coder" not in out.split("Budget cap D7")[1].split("Not included")[0]
+    assert f"pays for {int(20 // runs)} additional fund sets" in out
+    assert "Not included: coding of the reasonings, agent block" in out
+
+
+def test_estimate_costs_coder_cost_needs_all_conditions_and_one_model(tmp_path):
+    price = lambda model, tin, tout: (tin + tout) / 1e6                 # noqa: E731
+    codes = tmp_path / "codes.jsonl"
+    write_codes(codes, conditions=ec.CORE[:3])
+    assert ec.coder_cost_per_set(ec.load_codes(codes), price)[0] is None
+    assert "no coded answers for" in ec.coder_cost_per_set(ec.load_codes(codes), price)[2]
+    write_codes(codes)
+    lines = ec.load_codes(codes)
+    lines[0]["coder"]["model"] = "other-model"
+    assert "exactly one coder model" in ec.coder_cost_per_set(lines, price)[2]
+    def no_price(model, tin, tout):
+        raise KeyError(model)
+    assert ec.coder_cost_per_set(ec.load_codes(codes), no_price)[2] == "no price for claude-c"

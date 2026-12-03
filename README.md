@@ -188,6 +188,10 @@ python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthr
 # afterwards: scores over all runs in data/runs/main/
 python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl (Get-ChildItem data/runs/main/runs_*.jsonl).FullName `
     --out data/runs/main/scores.csv
+# coding of the reasonings; coder D12 (CODER_* in code_reasons.py): Haiku with adaptive thinking, effort medium
+python src/experiment/code_reasons.py code data/runs/main/main_tasks.jsonl (Get-ChildItem data/runs/main/runs_*.jsonl).FullName `
+    --provider anthropic --model claude-haiku-5-5 --thinking medium --effort medium --max-tokens 8000 `
+    --out data/runs/main/codes.jsonl
 # after the pilot (D7): cost per fund set from the pilot tokens and the fund sets the 20 EUR cap pays for;
 # the script prints the --cap value (planned 130 + additional fund sets); replace 241 below by the printed value
 python src/experiment/estimate_costs.py data/runs/main --cap-eur 20
@@ -209,6 +213,10 @@ python src/experiment/runner.py data/runs/main/main_tasks.jsonl --provider anthr
 # afterwards: scores over all runs in data/runs/main/
 python src/experiment/score_runs.py data/runs/main/main_tasks.jsonl data/runs/main/runs_*.jsonl \
     --out data/runs/main/scores.csv
+# coding of the reasonings; coder D12 (CODER_* in code_reasons.py): Haiku with adaptive thinking, effort medium
+python src/experiment/code_reasons.py code data/runs/main/main_tasks.jsonl data/runs/main/runs_*.jsonl \
+    --provider anthropic --model claude-haiku-5-5 --thinking medium --effort medium --max-tokens 8000 \
+    --out data/runs/main/codes.jsonl
 # after the pilot (D7): cost per fund set from the pilot tokens and the fund sets the 20 EUR cap pays for;
 # the script prints the --cap value (planned 130 + additional fund sets); replace 241 below by the printed value
 python src/experiment/estimate_costs.py data/runs/main --cap-eur 20
@@ -218,6 +226,8 @@ python src/experiment/analyze.py --tasks data/runs/main/main_tasks.jsonl --score
 
 The cost per fund set for the cap comes from the pilot runs (all five configurations, all nine core conditions,
 both answer rounds, prices in `data/runs/prices.json`), not from the mini test (preregistration D7, section 9).
+`--coder-codes data/runs/main/codes.jsonl` also shows the coder cost per fund set and adds it (also in the
+`--cap-eur` conversion); without it the coder is not included.
 A real run stops if the repository has uncommitted changes outside `data/runs/`; the message lists the files.
 
 The next stage is the same runner command with a higher `--n-sets` (100, then 130). `score_runs.py` checks against the

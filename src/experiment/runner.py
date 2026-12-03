@@ -308,12 +308,12 @@ def uncommitted_changes():
     return None if files is None else bool(files)
 
 
-SHOW_FILES = 10      # files listed in the "commit them first" message
+SHOW_FILES = 10      # files listed in the "commit, delete or move them first" message
 
 
 def dirty_message(files):
     shown = ", ".join(files[:SHOW_FILES]) + (f" and {len(files) - SHOW_FILES} more" if len(files) > SHOW_FILES else "")
-    return f"the repository has uncommitted changes outside data/runs/ (commit them first): {shown}"
+    return f"the repository has uncommitted changes outside data/runs/ (commit, delete or move them first): {shown}"
 
 
 def frozen_hash(path=FREEZE_TEST):
