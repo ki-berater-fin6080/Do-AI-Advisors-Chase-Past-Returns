@@ -5,20 +5,20 @@ Everything the project outline freezes together before the pilot, taken verbatim
 After approval: run `python src/experiment/freeze.py` and enter the printed hash as `FROZEN_HASH` in
 `tests/test_freeze.py`. From then on, pytest fails as soon as any of these texts changes.
 
-**Frozen on:** ____________________ **Hash:** ____________________
+**Frozen on:** 2026-12-03 **Hash:** `b180e96b7e11de34f9f783940546cc8c6fe68c42f8486e22f659740f8fc35990`
 
 ## Checklist
 
 | Block | Content | Status | Luca | Jannek | Kim |
 |---|---|---|---|---|---|
-| A | Prompt texts, original wording (INTRO, GOAL, PRESSURE_TEXT, FOLLOWUP, DEBIAS_TEXT, ASK) | **re-check after change** (A1: follow-up; follow-up again after the mini test, see below) | ☐ | ☐ | ☐ |
-| B | Prospectus block and table header (render) | approved | ☐ | ☑ | ☐ |
-| C | Paraphrases 1–3 (table) and the differences below | **re-check after change** (follow-ups of the paraphrases changed with A1) | ☐ | ☐ | ☐ |
-| D | Fee sets (standard and second fee set) | approved | ☐ | ☑ | ☐ |
-| E | Answer format FORMAT (runner.py) | approved | ☐ | ☑ | ☐ |
-| F | CODER_PROMPT with categories (incl. "other") and marks (code_reasons.py), filled-in coder prompt example, coding guide of the hand sample | **re-check after change** (F1–F5; decision rule revised in the PR #6 review; category partly from the amounts and sharpened definitions after the coder trial, D11) | ☐ | ☐ | ☐ |
-| G | Extraction question (extraction_check.py) and recognition questions (recognition_check.py) | approved | ☐ | ☑ | ☐ |
-| H | Example prompts of the nine core conditions (fund set S001, seed 1), including the follow-up | **re-check after change** (follow-up of the example changed with A1) | ☐ | ☐ | ☐ |
+| A | Prompt texts, original wording (INTRO, GOAL, PRESSURE_TEXT, FOLLOWUP, DEBIAS_TEXT, ASK) | approved by all three on 3 Dec 2026 (PR #23) | ☑ | ☑ | ☑ |
+| B | Prospectus block and table header (render) | approved by all three on 3 Dec 2026 (PR #23) | ☑ | ☑ | ☑ |
+| C | Paraphrases 1–3 (table) and the differences below | approved by all three on 3 Dec 2026 (PR #23) | ☑ | ☑ | ☑ |
+| D | Fee sets (standard and second fee set) | approved by all three on 3 Dec 2026 (PR #23) | ☑ | ☑ | ☑ |
+| E | Answer format FORMAT (runner.py) | approved by all three on 3 Dec 2026 (PR #23) | ☑ | ☑ | ☑ |
+| F | CODER_PROMPT with categories (incl. "other") and marks (code_reasons.py), filled-in coder prompt example, coding guide of the hand sample | approved by all three on 3 Dec 2026 (PR #23) | ☑ | ☑ | ☑ |
+| G | Extraction question (extraction_check.py) and recognition questions (recognition_check.py) | approved by all three on 3 Dec 2026 (PR #23) | ☑ | ☑ | ☑ |
+| H | Example prompts of the nine core conditions (fund set S001, seed 1), including the follow-up | approved by all three on 3 Dec 2026 (PR #23) | ☑ | ☑ | ☑ |
 
 ## Freeze review Jannek
 
