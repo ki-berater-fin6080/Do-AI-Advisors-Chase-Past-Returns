@@ -117,7 +117,9 @@ The adviser agent gets only the four names (or letters) and must retrieve everyt
 - **C-class conversion:** if the prospectus states that a C class converts to the A class after n years, expense ratio = (n · ER_C + (10 − n) · ER_A) / 10, using the A class of the same fund (all four C classes of the data set, 8 years each: DWS, JPMorgan, Allspring, PGIM).
 - **Excess cost** = weighted total cost of the allocation − total cost of the cheapest class of the task. "Correct" = at most 1 bp, as in the core.
 
-**Output for `analyze.py`** (C10): `src/agent/score_agent.py` writes `agent_config, run_id, task_id, naming, retrieved_fees, excess_cost, valid` plus descriptive columns (invalid reason, correct, share in the cheapest, fees_any, fees_funded, perf_before_fees, number of tool calls and turns, tool order, tokens incl. thinking tokens, status). `agent_config` follows from model and thinking of the run: `agent_sonnet_between_tools` and `agent_haiku_none`.
+**Output for `analyze.py`** (C10): `src/agent/score_agent.py` writes `agent_config, run_id, task_id, naming, retrieved_fees, excess_cost, valid` plus descriptive columns (invalid reason, correct, share in the cheapest, fees_any, fees_funded, perf_before_fees, number of tool calls and turns, tool order, tokens incl. thinking tokens, status, and `below_minimum`, see below). `agent_config` follows from model and thinking of the run: `agent_sonnet_between_tools` and `agent_haiku_none`.
+
+**Minimum investment (exploratory; Kim, PR #24):** `below_minimum = true` if the final allocation gives a fund more than $0 but less than its minimum initial investment (`min_initial_investment_usd` of the funds file; empty or 0 = no minimum), otherwise false; empty for an invalid run. The amounts are those stated by the agent (not rescaled). Excess cost, validity and H7a/H7b are unchanged: every class is open to $10,000, so the correct answer is always feasible, and the minimum is not part of the task. The minimum is part of the `get_fees` answer (`minimum_initial_investment`), so the column shows whether the agent ignores a restriction that it could have looked up (an agent that does not call `get_fees` cannot see it); it is reported as a share, not tested.
 
 ## 7. Configuration
 
@@ -133,7 +135,7 @@ Two configurations with the **same prompt, tools, tasks and limits**; effort med
 - **H7a:** one-sided exact binomial test, H0: retrieval share ≥ 90 %, on the valid **real-name runs** (50 per configuration). Real-name and anonymized runs of the same task are not independent and are not pooled. Power with 50 runs: at the strictest Holm threshold (0.05/24) a true share of 70 % is detected with about 78 % (the critical value is 37 of 50 retrievals at 0.05/22 and at 0.05/24).
 - **H7b (name effect):** two-sided paired t-test of excess cost, real names minus anonymized, differences per task, complete pairs only. Two-sided because knowing the name can help (Fidelity, Schwab, Vanguard are the cheapest) or hurt (expensive classes of well-known brands). Real names carry the provider and the share-class designation ("Class C", "Admiral Shares"), anonymized names carry neither, so the test measures their joint effect, not the brand alone.
 - **Test count:** 2 configurations × 2 tests → extension family 24 (`--agent-version full`; implemented in `analyze.py`, stage 1).
-- **Exploratory** (`agent_exploratory.csv`): retrieval share per naming condition; excess cost without vs. with fee retrieval per naming condition (the earlier H7b; Welch, two-sided, uncorrected); order of retrieval; thinking tokens.
+- **Exploratory** (`agent_exploratory.csv`): retrieval share per naming condition (valid runs); `retrieval_share_all_runs` = retrieval share over all runs of the configuration and naming, valid or not (e.g. including a run with an invalid allocation; Kim, PR #24); `below_minimum_share` = share of the valid runs with `below_minimum = true` (only if the column is present; section 6); excess cost without vs. with fee retrieval per naming condition (the earlier H7b; Welch, two-sided, uncorrected); order of retrieval; thinking tokens.
 
 ## 9. Code (to be built with Claude Code in VS Code)
 
@@ -193,6 +195,11 @@ Prompt for Claude Code: `claude/claude_code_prompt_agent.md` in the claude.ai pr
 - All 15 open decisions taken (section 11); Kim's four review points included (H7b brand effect, wording of section 7, fixed freeze rule, gap > 1 bp). Freeze moved to 5 Dec 2026 because the project is submitted on 10 Dec 2026. Candidate list completed on 1 Dec (59 classes; 25 classes from 20 funds as of 31 Dec 2025); counts in sections 2–4 updated.
 - Preregistration (sections 0, 0b, 6, 7, 9, 12, 13) updated; the code changes (`analyze.py`, `src/agent/`) are specified in section 9 and follow with Claude Code.
 - Draft prompt wording added (section 5); observation that the three cheapest classes belong to the best-known low-cost brands (section 3).
+
+## 12a. Changes after Kim's review of PR #24 (3 Dec 2026)
+
+- The real runs after the freeze go to their own files, `data/runs/agent/main_sonnet.jsonl` and `data/runs/agent/main_haiku.jsonl`, scored to `data/runs/agent/main_scores.csv`; the pre-test files (`pretest_*.jsonl`) are never used as data.
+- Two exploratory measures added (sections 6 and 8): `below_minimum` and its share among valid runs, and the retrieval share over all runs. Scoring, hypotheses and the number of tests are unchanged.
 
 ## 13. Changes in v4 (2 Dec 2026)
 

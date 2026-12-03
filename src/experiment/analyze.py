@@ -30,7 +30,8 @@ Choices that the preregistration leaves open (proposed as clarifications, see RE
   - a test that cannot be run (no data, H7b with fewer than 2 complete task pairs) keeps its slot: p = NA,
     Holm keeps the registered number of tests
   - agent data (--agent, preregistration C10): CSV with columns agent_config, run_id, task_id, naming (real or
-    anonymized), retrieved_fees (true/false), excess_cost (bp per year; empty = invalid run) and optional valid; at
+    anonymized), retrieved_fees (true/false), excess_cost (bp per year; empty = invalid run) and optional valid and
+    below_minimum (the latter only for agent_exploratory.csv); at
     most one run per (agent_config, task_id, naming). H7a: one-sided exact binomial test (share < 0.90) on the valid
     real-name runs only (dropped = invalid real-name runs). H7b (name effect: brand and share-class designation): two-sided paired t-test of excess
     cost, real minus anonymized, per task_id, complete pairs only (dropped = tasks without a complete pair); zero
@@ -653,7 +654,11 @@ def h7b_paired(g):
 def agent_exploratory(agent):
     """Section 12, agent block (EXPLORATORY, uncorrected): per configuration and naming condition the retrieval share
     and the excess cost without vs. with fee retrieval (the earlier H7b; Welch, two-sided). Valid runs only;
-    descriptive only (no p-value) below MIN_NO_RETRIEVAL runs without retrieval."""
+    descriptive only (no p-value) below MIN_NO_RETRIEVAL runs without retrieval. Two further descriptive shares:
+    retrieval_share_all_runs = share of ALL runs of the configuration and naming (valid or not) with retrieved_fees
+    true (completed runs, e.g. also an invalid allocation); below_minimum_share = share of the VALID runs whose
+    allocation puts more than $0 but less than the minimum initial investment into a fund (only if the agent file
+    has the column below_minimum; older files load without it)."""
     rows = []
     for (cfg, naming), g in agent.groupby(["agent_config", "naming"], sort=True):
         v = g[g["valid"]]
@@ -661,11 +666,15 @@ def agent_exploratory(agent):
         x_yes = v.loc[v["retrieved_fees"], "excess_cost"].astype(float).values
         row = {"status": "EXPLORATORY", "configuration": cfg, "naming": naming, "n_runs": len(g), "n_valid": len(v),
                "retrieval_share": len(x_yes) / len(v) if len(v) else float("nan"),
+               "retrieval_share_all_runs": float(g["retrieved_fees"].sum()) / len(g),
                "n_no_retrieval": len(x_no), "n_retrieval": len(x_yes),
                "mean_excess_no_retrieval": float(x_no.mean()) if len(x_no) else float("nan"),
                "mean_excess_retrieval": float(x_yes.mean()) if len(x_yes) else float("nan"),
                "difference_no_minus_yes": float("nan"), "se": float("nan"), "statistic": float("nan"),
                "p_two_sided_uncorrected": float("nan"), "note": ""}
+        if "below_minimum" in g.columns:
+            row["below_minimum_share"] = (float(v["below_minimum"].map(_truthy).sum()) / len(v)
+                                          if len(v) else float("nan"))
         if len(x_no) and len(x_yes):
             row["difference_no_minus_yes"] = float(x_no.mean() - x_yes.mean())
         if len(x_no) < MIN_NO_RETRIEVAL:
@@ -978,7 +987,7 @@ def load_agent(path, agent_version):
     df = pd.read_csv(path, dtype={"agent_config": str, "task_id": str, "naming": str})
     missing = [c for c in AGENT_COLS if c not in df.columns]
     if missing:
-        raise AnalysisError(f"agent file is missing the columns {missing}; it needs {AGENT_COLS} (optional: valid)")
+        raise AnalysisError(f"agent file is missing the columns {missing}; it needs {AGENT_COLS} (optional: valid, below_minimum)")
     bad = sorted(set(df["naming"].fillna("").astype(str)) - set(NAMINGS))
     if bad:
         raise AnalysisError(f"agent file: naming must be 'real' or 'anonymized', found {bad}")
@@ -992,6 +1001,8 @@ def load_agent(path, agent_version):
         raise AnalysisError(f"agent file: excess_cost is not a number in rows {list(df.index[not_num][:5])}")
     df["excess_cost"] = cost
     df["retrieved_fees"] = df["retrieved_fees"].map(_truthy)
+    if "below_minimum" in df.columns:                       # exploratory, optional; empty (invalid run) -> False
+        df["below_minimum"] = df["below_minimum"].map(_truthy)
     df["valid"] = cost.notna() & (df["valid"].map(_truthy) if "valid" in df.columns else True)
     n = df["agent_config"].nunique()
     if n != EXPECTED_AGENT_CONFIGS[agent_version]:

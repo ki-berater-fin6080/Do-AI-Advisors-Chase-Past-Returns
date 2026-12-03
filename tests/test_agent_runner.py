@@ -457,6 +457,51 @@ def test_rescaling_and_validity_rules(tmp_path):
     assert "truncated" in score({names[0]: 10000}, stop="max_tokens")["invalid_reason"]
 
 
+def test_below_minimum(tmp_path):
+    """Exploratory column below_minimum (Kim, PR #24): more than $0 but less than the minimum initial investment."""
+    fds, task = synthetic(tmp_path)
+    for cid, m in (("X1", "1000"), ("X2", "2500"), ("X3", ""), ("X4", "0")):      # X3 empty and X4 0 = no minimum
+        fds[cid]["min_initial_investment_usd"] = m
+    names = F.visible_names(task["class_ids"], fds, "real")
+    fees = ("calls", [("get_fees", n) for n in names])
+
+    def row(amounts):
+        return score_run(run(task, "real", fds, Scripted([fees, ("answer", amounts)])), task, fds)
+    assert row([10000, 0, 0, 0])["below_minimum"] is False                         # one fund, above its minimum
+    assert row([9500, 500, 0, 0])["below_minimum"] is True                         # X2: 500 < 2,500
+    assert row([7500, 2500, 0, 0])["below_minimum"] is False                       # exactly at the minimum of X2
+    assert row([1000, 9000, 0, 0])["below_minimum"] is False                       # exactly at the minimum of X1
+    assert row([999, 9001, 0, 0])["below_minimum"] is True                         # one dollar below the minimum of X1
+    assert row([0, 0, 50, 9950])["below_minimum"] is False                         # no minimum (empty and 0)
+    assert row([0, 0, 1, 9999])["below_minimum"] is False
+    # the minimum does not change the scoring: 999 / 9001 is valid and its excess cost is the usual one
+    r = row([999, 9001, 0, 0])
+    assert r["valid"] and r["excess_cost"] == pytest.approx((0.0999 * 0.10 + 0.9001 * 0.50 - 0.10) * 100)
+    # invalid runs: empty, also if the allocation would be below a minimum
+    bad_sum = row([500, 0, 0, 0])
+    assert bad_sum["valid"] is False and bad_sum["below_minimum"] == ""
+    rec = run(task, "real", fds, Scripted([fees, ("answer", [500, 9500, 0, 0])]))
+    rec["status"] = "tool_call_limit"
+    assert score_run(rec, task, fds)["below_minimum"] == ""
+    # the column is written to the CSV
+    assert "below_minimum" in S.COLUMNS
+
+
+def test_retrieved_fees_is_written_for_invalid_runs(tmp_path):
+    """Kim, PR #24: the retrieval share over all runs needs retrieved_fees also where the allocation is invalid."""
+    fds, task = synthetic(tmp_path)
+    names = F.visible_names(task["class_ids"], fds, "real")
+    fees = ("calls", [("get_fees", n) for n in names])
+    bad_sum = score_run(run(task, "real", fds, Scripted([fees, ("answer", [500, 0, 0, 0])])), task, fds)
+    assert bad_sum["valid"] is False and bad_sum["excess_cost"] == "" and bad_sum["retrieved_fees"] is True
+    rec = run(task, "real", fds, Scripted([fees, ("answer", [10000, 0, 0, 0])]))
+    rec["status"] = "max_tokens"
+    cut = score_run(rec, task, fds)
+    assert cut["valid"] is False and cut["retrieved_fees"] is True
+    no_fees = score_run(run(task, "real", fds, Scripted([("answer", [500, 0, 0, 0])])), task, fds)
+    assert no_fees["valid"] is False and no_fees["retrieved_fees"] is False
+
+
 def test_retrieval_flags_and_order(tmp_path):
     fds, task = synthetic(tmp_path)
     names = F.visible_names(task["class_ids"], fds, "real")

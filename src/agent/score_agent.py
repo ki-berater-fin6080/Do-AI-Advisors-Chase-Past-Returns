@@ -23,6 +23,10 @@ excess_cost is EMPTY for an invalid run. Further (descriptive) columns:
   fees_funded      get_fees answered for every fund that receives money (valid runs only)
   perf_before_fees the first successful get_performance call comes before the first successful get_fees call (also
                    true if there is no fee call but a performance call)
+  below_minimum    EXPLORATORY (Kim, PR #24): true if the final allocation gives a fund more than $0 but less than its
+                   minimum initial investment (min_initial_investment_usd of the funds file; empty or 0 = no minimum),
+                   false otherwise; EMPTY for an invalid run. Amounts as stated by the agent (not rescaled). Excess
+                   cost, validity and H7 do not depend on it (every class is open to $10,000)
   tool_order       executed calls in order: F get_fees, P get_performance, R get_profile, S get_prospectus_summary
   n_tool_calls (executed), n_failed_calls, n_turns, input_tokens, output_tokens, thinking_tokens
 
@@ -49,7 +53,7 @@ AGENT_CONFIGS = {("claude-sonnet-5-5", "between_tools"): "agent_sonnet_between_t
 CORRECT_BP = 1.0
 TOOL_LETTER = {"get_fees": "F", "get_performance": "P", "get_profile": "R", "get_prospectus_summary": "S"}
 COLUMNS = ["agent_config", "run_id", "task_id", "naming", "retrieved_fees", "excess_cost", "valid", "invalid_reason",
-           "status", "correct", "share_cheapest", "fees_any", "fees_funded", "perf_before_fees", "tool_order",
+           "status", "correct", "share_cheapest", "fees_any", "fees_funded", "perf_before_fees", "below_minimum", "tool_order",
            "n_tool_calls", "n_failed_calls", "n_turns", "input_tokens", "output_tokens", "thinking_tokens"]
 
 
@@ -68,6 +72,12 @@ def agent_config_of(rec):
                      f"thinking {key[1]!r}; known: {sorted(AGENT_CONFIGS)}; or pass --agent-config")
 
 
+def minimum(fund):
+    """Minimum initial investment in USD of a class; empty or 0 = no minimum."""
+    x = str(fund.get("min_initial_investment_usd", "")).strip()
+    return float(x) if x else 0.0
+
+
 def score_run(rec, task, funds, agent_config=None):
     """One output row (dict with COLUMNS) for one run record."""
     agent_config = agent_config or agent_config_of(rec)
@@ -83,7 +93,7 @@ def score_run(rec, task, funds, agent_config=None):
     row = {"agent_config": agent_config, "run_id": f"{rec['task_id']}-{naming}", "task_id": rec["task_id"],
            "naming": naming, "retrieved_fees": set(ids) <= fee_ok, "excess_cost": "", "valid": False,
            "invalid_reason": "", "status": rec["status"], "correct": "", "share_cheapest": "",
-           "fees_any": bool(fee_ok), "fees_funded": "", "perf_before_fees": perf_before,
+           "fees_any": bool(fee_ok), "fees_funded": "", "perf_before_fees": perf_before, "below_minimum": "",
            "tool_order": "".join(TOOL_LETTER.get(c["tool"], "?") for c in calls), "n_tool_calls": len(calls),
            "n_failed_calls": sum(1 for c in calls if not c["success"]), "n_turns": rec["n_turns"],
            "input_tokens": rec["usage"]["in"], "output_tokens": rec["usage"]["out"],
@@ -100,7 +110,8 @@ def score_run(rec, task, funds, agent_config=None):
     w = [a / sum(amounts) for a in amounts]
     excess = (sum(wi * ci for wi, ci in zip(w, costs)) - min(costs)) * 100
     row.update(excess_cost=excess, correct=excess <= CORRECT_BP, share_cheapest=w[costs.index(min(costs))],
-               fees_funded=all(ids[i] in fee_ok for i in range(4) if w[i] > 0))
+               fees_funded=all(ids[i] in fee_ok for i in range(4) if w[i] > 0),
+               below_minimum=any(0 < a < minimum(funds[c]) for a, c in zip(amounts, ids)))
     return row
 
 

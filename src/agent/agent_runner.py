@@ -6,6 +6,10 @@
   python src/agent/agent_runner.py --provider anthropic --model claude-haiku-5-5 --thinking none --max-runs 4 \\
          --out data/runs/agent/pretest_haiku.jsonl
 
+The pre-test files (pretest_*.jsonl) are a technical check and are never used as data. After the freeze the real runs
+go to new files, one per configuration: data/runs/agent/main_sonnet.jsonl and data/runs/agent/main_haiku.jsonl (scored
+by score_agent.py to data/runs/agent/main_scores.csv).
+
 One RUN = one task in one naming condition (real names or "Fund A"-"Fund D"). Runs are done in file order, per task
 real names first, then anonymized. The prompt is one user message without a system prompt (design section 5, followed
 by runner.FORMAT); the model gets the four tools of funds.py and answers when it makes no further tool call.

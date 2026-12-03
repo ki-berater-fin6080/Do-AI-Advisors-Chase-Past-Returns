@@ -416,6 +416,47 @@ def test_agent_exploratory():
     assert all(np.isnan(r["p_two_sided_uncorrected"]) and "descriptive" in r["note"] for r in few)
 
 
+def test_agent_exploratory_retrieval_all_runs_and_below_minimum():
+    """Kim, PR #24: retrieval share over ALL runs (valid or not) and the share of valid runs below the minimum."""
+    rows = []
+    for i in range(10):                                  # real names: 10 runs; 8 retrieved, 2 of them invalid, 2 not
+        rows.append({"agent_config": "a", "run_id": f"r{i}", "task_id": f"T{i}", "naming": "real",
+                     "retrieved_fees": i < 8, "excess_cost": np.nan if i in (0, 1) else 5.0,
+                     "below_minimum": ("" if i in (0, 1) else "true" if i in (2, 3, 4) else "false")})
+    df = pd.DataFrame(rows)
+    df["below_minimum"] = df["below_minimum"].map(an._truthy)       # as load_agent does
+    r = an.agent_exploratory(agent_df(df))[0]
+    # valid runs: i = 2..9 (8 runs), 6 retrieved (i = 2..7); all runs: 8 of 10 retrieved
+    assert r["n_runs"] == 10 and r["n_valid"] == 8
+    assert r["retrieval_share"] == pytest.approx(6 / 8)
+    assert r["retrieval_share_all_runs"] == pytest.approx(8 / 10)
+    assert r["below_minimum_share"] == pytest.approx(3 / 8)         # i = 2, 3, 4 of the 8 valid runs; invalid excluded
+    # without the column: still loads, no below_minimum_share, retrieval share over all runs present
+    r2 = an.agent_exploratory(agent_df(df.drop(columns=["below_minimum"])))[0]
+    assert "below_minimum_share" not in r2 and r2["retrieval_share_all_runs"] == pytest.approx(0.8)
+    # a configuration and naming without any valid run: NaN share, no crash
+    none_valid = df.assign(excess_cost=np.nan)
+    r3 = an.agent_exploratory(agent_df(none_valid))[0]
+    assert np.isnan(r3["below_minimum_share"]) and r3["retrieval_share_all_runs"] == pytest.approx(0.8)
+
+
+def test_load_agent_below_minimum_column(tmp_path):
+    path = tmp_path / "agent.csv"
+    df = fake_agent(1, n_tasks=10, n_no_retrieval=3)
+    df["below_minimum"] = "false"
+    df.loc[(df["naming"] == "real") & (df["task_id"] == "T000"), "excess_cost"] = np.nan
+    df.loc[(df["naming"] == "real") & (df["task_id"] == "T000"), "below_minimum"] = ""      # invalid run: empty
+    df.loc[(df["naming"] == "real") & (df["task_id"].isin(["T001", "T002"])), "below_minimum"] = "true"
+    df.to_csv(path, index=False)
+    loaded = an.load_agent(path, "reduced")
+    real = {r["naming"]: r for r in an.agent_exploratory(loaded)}["real"]
+    assert real["n_valid"] == 9 and real["below_minimum_share"] == pytest.approx(2 / 9)
+    assert real["retrieval_share_all_runs"] == pytest.approx(0.7)       # tasks T003 to T009 retrieved, 7 of 10 runs
+    # the old format (no column) still loads
+    df.drop(columns=["below_minimum"]).to_csv(path, index=False)
+    assert "below_minimum_share" not in an.agent_exploratory(an.load_agent(path, "reduced"))[0]
+
+
 def test_cli_agent_rules(tasks, tmp_path):
     scores = tmp_path / "scores.csv"
     tpath = tmp_path / "tasks.jsonl"
