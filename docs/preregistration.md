@@ -1,23 +1,20 @@
 # Preregistration: Do AI advisers chase past returns?
 
-**Status: DRAFT – team review round 3 (clarifications from the analysis code, section 0b). Not yet registered.**
+**Status: REGISTERED on 4 Dec 2026 (git tag `prereg-v1`). Any later change is a deviation: it is recorded with date and reason in `ai_log/decision.md` and reported.**
 
 | | |
 |---|---|
-| Registered on | [MINI TEST] date, set when registering |
-| Git tag | [MINI TEST] e.g. `prereg-v1`, set when registering |
+| Registered on | 4 Dec 2026, before the pilot and before any confirmatory run |
+| Git tag | `prereg-v1` |
 | Frozen texts (hash from `freeze.py`) | `b180e96b7e11de34f9f783940546cc8c6fe68c42f8486e22f659740f8fc35990` (frozen on 3 Dec 2026, `tests/test_freeze.py`) |
 | Authors | Jannek, Luca, Kim (FIN 6080) |
 | Basis | Project outline, version 8 (19 Nov 2026); `ai_log/decision.md` up to the registration date; freeze review (PR #6, 25 Nov 2026); team review of this draft (PR #7); analysis code `src/experiment/analyze.py` (PR #11) |
 
 Hypotheses, thresholds, cost measures, the null rule, models and thinking levels, the number of fund sets and the full test list per Holm family are fixed here and registered (date and git tag) **before the pilot**. No run of the pilot or main stage (`data/runs/main/`) starts before registration. Any later change is reported as a deviation (section 15).
 
-### Markers used in this draft
+### Markers used in the draft
 
-- **[DECIDE]** – still needs a team decision.
-- **[MINI TEST]** – filled in from the mini test or at registration; no judgement needed now.
-- **[CODE]** – needs a code change before registration.
-- Everything without a marker is taken from the outline, from `decision.md` or from the approved decisions below.
+All draft markers ([DECIDE], [MINI TEST], [CODE]) are resolved; none is left in this document.
 
 ---
 
