@@ -1,0 +1,37 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "thinking": "between_tools",
+  "effort": "medium",
+  "max_tokens": 8000,
+  "tool_call_limit": 30,
+  "max_turns": 31,
+  "strategy": null,
+  "tasks_file": "/Users/jannek/Desktop/KI-Berater-Renditejagd/data/agent/tasks_prototype.jsonl",
+  "tasks_sha256": "5e60630fc3ef90eaf2a10631daa5cc0bacc014ce8f02861fc3ee924b34b5bb8a",
+  "funds_file": "/Users/jannek/Desktop/KI-Berater-Renditejagd/data/agent/funds_prototype.csv",
+  "funds_sha256": "3bca721be7ea4a6dfdee1bc5949c89994cea17292840e0cb76bde2b91421726d",
+  "prompt_tools_sha256": "dd85b61b5a44e48f8a15b8b2dff02b8a71c48797b4559a7557e2a59f52fdb70f",
+  "agent_hash": "059a2c5420d29000ebfe5eba00de2b4e69e2d139070ae6ecf942b9b7a0a1a17d",
+  "agent_frozen_hash": null,
+  "agent_hash_matches_frozen": false,
+  "git_commit": "43917e15827d6e9fae5246a6f11131604592345c",
+  "git_uncommitted_changes": false,
+  "git_uncommitted_files": [],
+  "python": "3.15.2",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "anthropic": "2.15.0",
+    "google-genai": "3.6.1",
+    "openai": "3.61.0"
+  },
+  "started_at": "2026-12-02T14:19:08+00:00",
+  "sessions": [
+    {
+      "git_commit": "43917e15827d6e9fae5246a6f11131604592345c",
+      "started_at": "2026-12-02T14:19:08+00:00",
+      "git_uncommitted_files": []
+    }
+  ]
+}

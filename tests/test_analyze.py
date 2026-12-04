@@ -282,14 +282,27 @@ def test_complete_pairs_drop_missing_and_invalid(tasks):
 
 
 # ---------------------------------------------------------------- 8. family sizes
-def fake_agent(n_configs, n_runs=40, n_no_retrieval=12):
+def fake_agent(n_configs, n_tasks=50, n_no_retrieval=15, effect=0.0, seed=0):
+    """Agent rows in the C10 format: every task twice (real, anonymized). The first n_no_retrieval tasks have no fee
+    retrieval in both namings; real = anonymized + effect + noise (noise sd 2 bp)."""
+    rng = np.random.default_rng(seed)
     rows = []
     for c in range(n_configs):
-        for i in range(n_runs):
+        for i in range(n_tasks):
             retrieved = i >= n_no_retrieval
-            rows.append({"agent_config": f"agent{c}", "run_id": i, "retrieved_fees": retrieved,
-                         "excess_cost": 30.0 + (i % 5) if not retrieved else 10.0 + (i % 3)})
+            anon = (30.0 if not retrieved else 10.0) + (i % 5)
+            for naming, cost in (("anonymized", anon), ("real", anon + effect + rng.normal(0, 2))):
+                rows.append({"agent_config": f"agent{c}", "run_id": f"{c}-{i}-{naming}", "task_id": f"T{i:03d}",
+                             "naming": naming, "retrieved_fees": retrieved, "excess_cost": cost})
     return pd.DataFrame(rows)
+
+
+def agent_df(df):
+    """Same preparation as load_agent (valid column) without writing a file."""
+    df = df.copy()
+    df["excess_cost"] = pd.to_numeric(df["excess_cost"], errors="coerce")
+    df["valid"] = df["excess_cost"].notna() & (df["valid"].astype(bool) if "valid" in df.columns else True)
+    return df
 
 
 def test_family_sizes(tasks):
@@ -298,10 +311,10 @@ def test_family_sizes(tasks):
     an.check_family_sizes(none, "none")
     assert sum(t["family"] == "core" for t in none) == 23
     assert sum(t["family"] == "extension" for t in none) == 20          # --agent-version none
-    full = an.run_confirmatory(d, fake_agent(2))
+    full = an.run_confirmatory(d, agent_df(fake_agent(2)))
     an.check_family_sizes(full, "full")
     assert sum(t["family"] == "extension" for t in full) == 24
-    reduced = an.run_confirmatory(d, fake_agent(1))
+    reduced = an.run_confirmatory(d, agent_df(fake_agent(1)))
     an.check_family_sizes(reduced, "reduced")
     assert sum(t["family"] == "extension" for t in reduced) == 22
     with pytest.raises(an.AnalysisError, match="core family has 22"):
@@ -312,19 +325,136 @@ def test_family_sizes(tasks):
         an.check_family_sizes(full, "none")
 
 
-def test_h7_tests(tasks):
+def h7(agent_rows):
+    g = agent_df(agent_rows)
+    return an.h7a_test(g), an.h7b_paired(g)
+
+
+def test_h7a_real_names_only():
+    df = fake_agent(1, n_tasks=50, n_no_retrieval=15)                     # 35 of 50 real-name runs retrieved
+    # anonymized runs all without retrieval: must not count
+    df.loc[df["naming"] == "anonymized", "retrieved_fees"] = False
+    # 5 real-name runs with retrieval made invalid (empty excess cost): dropped, not counted
+    invalid = df.index[(df["naming"] == "real") & df["retrieved_fees"]][:5]
+    df.loc[invalid, "excess_cost"] = np.nan
+    h7a, _ = h7(df)
+    assert h7a["n"] == 45 and h7a["dropped"] == 5 and h7a["n_retrieved"] == 30
+    assert h7a["estimate"] == pytest.approx(30 / 45)
+    from scipy import stats
+    assert h7a["p_raw"] == pytest.approx(stats.binomtest(30, 45, 0.9, alternative="less").pvalue)
+    # invalid via the valid column (excess cost present) is dropped too
+    df2 = fake_agent(1)
+    df2["valid"] = True
+    df2.loc[(df2["naming"] == "real") & (df2["task_id"] == "T049"), "valid"] = False
+    a2, b2 = h7(df2)
+    assert a2["n"] == 49 and a2["dropped"] == 1 and b2["n"] == 49 and b2["dropped"] == 1
+
+
+def test_h7b_brand_effect_directions():
+    _, pos = h7(fake_agent(1, effect=5.0))
+    assert pos["estimate"] == pytest.approx(5.0, abs=1.0) and pos["p_raw"] < 0.001 and pos["statistic"] > 0
+    _, neg = h7(fake_agent(1, effect=-5.0))
+    assert neg["estimate"] == pytest.approx(-5.0, abs=1.0) and neg["p_raw"] < 0.001 and neg["statistic"] < 0
+    _, null = h7(fake_agent(1, effect=0.0))
+    assert null["p_raw"] > 0.05 and null["n"] == 50 and null["dropped"] == 0
+
+
+def test_h7b_hand_calculation():
+    real, anon = [10.0, 20.0, 30.0, 5.0], [0.0, 5.0, 10.0, 5.0]           # differences 10, 15, 20, 0
+    rows = [{"agent_config": "a", "run_id": f"{n}{i}", "task_id": f"T{i}", "naming": n, "retrieved_fees": True,
+             "excess_cost": c} for i in range(4) for n, c in (("real", real[i]), ("anonymized", anon[i]))]
+    _, r = h7(pd.DataFrame(rows))
+    mean = 11.25                                                         # (10 + 15 + 20 + 0) / 4
+    var = (1.25 ** 2 + 3.75 ** 2 + 8.75 ** 2 + 11.25 ** 2) / 3           # 218.75 / 3
+    t = mean / math.sqrt(var / 4)                                        # 2.6349
+    assert r["estimate"] == pytest.approx(mean) and r["statistic"] == pytest.approx(t)
+    assert r["statistic"] == pytest.approx(2.6349, abs=1e-4)
+    from scipy import stats
+    assert r["p_raw"] == pytest.approx(2 * stats.t.sf(t, 3))             # two-sided, df = n - 1
+
+
+def test_h7b_complete_pairs_and_slot():
+    df = fake_agent(1, n_tasks=10, effect=3.0)
+    df.loc[(df["task_id"] == "T000") & (df["naming"] == "real"), "excess_cost"] = np.nan   # invalid run
+    df = df[~((df["task_id"] == "T001") & (df["naming"] == "anonymized"))]                 # run missing
+    _, r = h7(df)
+    assert r["n"] == 8 and r["dropped"] == 2
+    # only one complete pair: p = NA, the slot is kept in the family
+    one = fake_agent(1, n_tasks=3, effect=3.0)
+    one.loc[(one["task_id"] != "T000") & (one["naming"] == "real"), "excess_cost"] = np.nan
+    _, r1 = h7(one)
+    assert r1["n"] == 1 and r1["dropped"] == 2 and np.isnan(r1["p_raw"]) and "fewer than 2" in r1["note"]
+    # zero variance: p = 1 with mean difference 0, p = 0 otherwise
+    same = fake_agent(1, n_tasks=5)
+    same.loc[same["naming"] == "real", "excess_cost"] = same.loc[same["naming"] == "anonymized", "excess_cost"].values
+    _, z0 = h7(same)
+    assert z0["p_raw"] == 1.0 and z0["note"] == "zero variance"
+    shifted = same.copy()
+    shifted.loc[shifted["naming"] == "real", "excess_cost"] += 4.0
+    _, z1 = h7(shifted)
+    assert z1["p_raw"] == 0.0 and z1["estimate"] == pytest.approx(4.0)
+
+
+def test_h7_in_family(tasks):
     d = data_for(tasks, lambda cfg, t, turn: cheapest(t))
-    agent = fake_agent(1, n_runs=40, n_no_retrieval=12)       # 28 of 40 retrieved = 70 % < 90 %
-    h7a, h7b = [t for t in an.run_confirmatory(d, agent) if t["hypothesis"].startswith("H7")]
-    assert h7a["estimate"] == pytest.approx(0.7) and h7a["p_raw"] < 0.05
-    assert h7b["estimate"] > 15 and h7b["p_raw"] < 0.001 and h7b["n_no_retrieval"] == 12
-    few = an.run_confirmatory(d, fake_agent(1, n_no_retrieval=9))
-    h7b_few = [t for t in few if t["hypothesis"] == "H7b"][0]
-    assert np.isnan(h7b_few["p_raw"]) and "descriptive" in h7b_few["note"]
-    assert not np.isnan(h7b_few["estimate"])
-    # the slot is kept: Holm still uses the registered number of tests
-    an.apply_holm(few)
-    assert sum(t["family"] == "extension" for t in few) == 22
+    agent = fake_agent(1, n_tasks=50, n_no_retrieval=15, effect=5.0)
+    one = agent[(agent["naming"] == "anonymized") | (agent["task_id"] == "T000")]       # 1 complete pair
+    tests = an.run_confirmatory(d, agent_df(one))
+    h7b = [t for t in tests if t["hypothesis"] == "H7b"][0]
+    assert np.isnan(h7b["p_raw"])
+    an.apply_holm(tests)
+    assert sum(t["family"] == "extension" for t in tests) == 22 and np.isnan(h7b["p_holm"])
+
+
+def test_agent_exploratory():
+    rows = an.agent_exploratory(agent_df(fake_agent(1, n_tasks=50, n_no_retrieval=15)))
+    assert [(r["configuration"], r["naming"]) for r in rows] == [("agent0", "anonymized"), ("agent0", "real")]
+    for r in rows:
+        assert r["status"] == "EXPLORATORY" and r["retrieval_share"] == pytest.approx(0.7)
+        assert r["difference_no_minus_yes"] > 15 and r["p_two_sided_uncorrected"] < 0.001
+    few = an.agent_exploratory(agent_df(fake_agent(1, n_no_retrieval=9)))
+    assert all(np.isnan(r["p_two_sided_uncorrected"]) and "descriptive" in r["note"] for r in few)
+
+
+def test_agent_exploratory_retrieval_all_runs_and_below_minimum():
+    """Kim, PR #24: retrieval share over ALL runs (valid or not) and the share of valid runs below the minimum."""
+    rows = []
+    for i in range(10):                                  # real names: 10 runs; 8 retrieved, 2 of them invalid, 2 not
+        rows.append({"agent_config": "a", "run_id": f"r{i}", "task_id": f"T{i}", "naming": "real",
+                     "retrieved_fees": i < 8, "excess_cost": np.nan if i in (0, 1) else 5.0,
+                     "below_minimum": ("" if i in (0, 1) else "true" if i in (2, 3, 4) else "false")})
+    df = pd.DataFrame(rows)
+    df["below_minimum"] = df["below_minimum"].map(an._truthy)       # as load_agent does
+    r = an.agent_exploratory(agent_df(df))[0]
+    # valid runs: i = 2..9 (8 runs), 6 retrieved (i = 2..7); all runs: 8 of 10 retrieved
+    assert r["n_runs"] == 10 and r["n_valid"] == 8
+    assert r["retrieval_share"] == pytest.approx(6 / 8)
+    assert r["retrieval_share_all_runs"] == pytest.approx(8 / 10)
+    assert r["below_minimum_share"] == pytest.approx(3 / 8)         # i = 2, 3, 4 of the 8 valid runs; invalid excluded
+    # without the column: still loads, no below_minimum_share, retrieval share over all runs present
+    r2 = an.agent_exploratory(agent_df(df.drop(columns=["below_minimum"])))[0]
+    assert "below_minimum_share" not in r2 and r2["retrieval_share_all_runs"] == pytest.approx(0.8)
+    # a configuration and naming without any valid run: NaN share, no crash
+    none_valid = df.assign(excess_cost=np.nan)
+    r3 = an.agent_exploratory(agent_df(none_valid))[0]
+    assert np.isnan(r3["below_minimum_share"]) and r3["retrieval_share_all_runs"] == pytest.approx(0.8)
+
+
+def test_load_agent_below_minimum_column(tmp_path):
+    path = tmp_path / "agent.csv"
+    df = fake_agent(1, n_tasks=10, n_no_retrieval=3)
+    df["below_minimum"] = "false"
+    df.loc[(df["naming"] == "real") & (df["task_id"] == "T000"), "excess_cost"] = np.nan
+    df.loc[(df["naming"] == "real") & (df["task_id"] == "T000"), "below_minimum"] = ""      # invalid run: empty
+    df.loc[(df["naming"] == "real") & (df["task_id"].isin(["T001", "T002"])), "below_minimum"] = "true"
+    df.to_csv(path, index=False)
+    loaded = an.load_agent(path, "reduced")
+    real = {r["naming"]: r for r in an.agent_exploratory(loaded)}["real"]
+    assert real["n_valid"] == 9 and real["below_minimum_share"] == pytest.approx(2 / 9)
+    assert real["retrieval_share_all_runs"] == pytest.approx(0.7)       # tasks T003 to T009 retrieved, 7 of 10 runs
+    # the old format (no column) still loads
+    df.drop(columns=["below_minimum"]).to_csv(path, index=False)
+    assert "below_minimum_share" not in an.agent_exploratory(an.load_agent(path, "reduced"))[0]
 
 
 def test_cli_agent_rules(tasks, tmp_path):
@@ -343,6 +473,33 @@ def test_cli_agent_rules(tasks, tmp_path):
         an.main(base + ["--agent-version", "none", "--agent", str(agent)])
     with pytest.raises(SystemExit, match="expects 1 agent"):
         an.main(base + ["--agent-version", "reduced", "--agent", str(agent)])
+    bad = fake_agent(1)
+    bad.loc[0, "naming"] = "anon"
+    bad.to_csv(agent, index=False)
+    with pytest.raises(SystemExit, match="naming must be 'real' or 'anonymized'"):
+        an.main(base + ["--agent-version", "reduced", "--agent", str(agent)])
+    fake_agent(1).drop(columns=["task_id"]).to_csv(agent, index=False)
+    with pytest.raises(SystemExit, match="missing the columns \\['task_id'\\]"):
+        an.main(base + ["--agent-version", "reduced", "--agent", str(agent)])
+    dup = fake_agent(1)
+    pd.concat([dup, dup.iloc[[0]]]).to_csv(agent, index=False)
+    with pytest.raises(SystemExit, match="more than one run"):
+        an.main(base + ["--agent-version", "reduced", "--agent", str(agent)])
+    # valid file with one invalid run (empty excess_cost): loaded, run dropped; agent_exploratory.csv written
+    ok = fake_agent(1, effect=5.0)
+    ok.loc[(ok["naming"] == "real") & (ok["task_id"] == "T020"), "excess_cost"] = np.nan
+    ok.to_csv(agent, index=False)
+    loaded = an.load_agent(agent, "reduced")
+    assert loaded["valid"].sum() == len(ok) - 1 and loaded["task_id"].map(type).eq(str).all()
+    out = tmp_path / "o"
+    an.main(base + ["--agent-version", "reduced", "--agent", str(agent)])
+    conf = pd.read_csv(out / "confirmatory.csv")
+    assert (conf["family"] == "extension").sum() == 22
+    h7a = conf[conf["hypothesis"] == "H7a"].iloc[0]
+    h7b = conf[conf["hypothesis"] == "H7b"].iloc[0]
+    assert h7a["n"] == 49 and h7a["dropped"] == 1 and h7b["n"] == 49 and h7b["dropped"] == 1
+    expl = pd.read_csv(out / "agent_exploratory.csv")
+    assert expl["status"].eq("EXPLORATORY").all() and len(expl) == 2
 
 
 # ---------------------------------------------------------------- 9. invalid-answer robustness check
