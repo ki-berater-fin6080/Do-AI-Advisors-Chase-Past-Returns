@@ -442,9 +442,16 @@ ANY_CODER_HELP = ("accept a coder other than CODER_* (mock or trial files); all 
 
 
 def coder_of(c):
-    """(model, thinking, effort) of the coder stored in one code line."""
+    """(model, thinking, effort) of the coder stored in one code line, as sent to the API. With adaptive thinking
+    (--thinking low/medium/high) the runner sends the thinking level itself as the effort (output_config.effort) and
+    ignores --effort, so a missing effort is the thinking level: "medium" without --effort sends the same request as
+    "medium" with --effort medium (main run 4 Dec 2026: coder commands without --effort, see decision.md)."""
     coder = c.get("coder") or {}
-    return tuple(coder.get(k) for k in CODER_FIELDS)
+    model, thinking, effort = (coder.get(k) for k in CODER_FIELDS)
+    th = (thinking or "").lower()
+    if not effort and th and th not in runner.THINKING_OFF and th != "between_tools":
+        effort = thinking
+    return (model, thinking, effort)
 
 
 def coder_problem(codes, any_coder=False):
