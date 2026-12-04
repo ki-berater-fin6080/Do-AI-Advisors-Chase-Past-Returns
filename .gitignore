@@ -231,3 +231,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# SEC series and class list (8 MB), see data/agent/sec_series_class_list.md
+data/agent/investment-company-series-class-2026.csv
