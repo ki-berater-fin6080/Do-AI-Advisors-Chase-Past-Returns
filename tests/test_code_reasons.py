@@ -649,6 +649,20 @@ def test_coder_problem_rejects_another_model_thinking_or_effort(other):
     assert cr.coder_problem(coder_lines(other, other), any_coder=True) is None
 
 
+def test_adaptive_thinking_without_effort_counts_as_its_thinking_level():
+    """With adaptive thinking the runner sends the thinking level as the effort and ignores --effort, so code lines
+    written without --effort are the same coder (main run, 4 Dec 2026)."""
+    no_effort = (cr.CODER_MODEL, cr.CODER_THINKING, None)
+    assert cr.coder_of(coder_lines(no_effort)[0]) == MAIN_CODER
+    assert cr.coder_problem(coder_lines(no_effort, no_effort)) is None
+    assert cr.coder_problem(coder_lines(no_effort, MAIN_CODER)) is None      # the same request, not two coders
+    # thinking off or between_tools: a missing effort stays missing (the model default would apply)
+    assert cr.coder_of(coder_lines((cr.CODER_MODEL, "none", None))[0])[2] is None
+    assert cr.coder_of(coder_lines(("claude-sonnet-5-5", "between_tools", None))[0])[2] is None
+    # another adaptive level is still another coder
+    assert "not the coder of the main run" in cr.coder_problem(coder_lines((cr.CODER_MODEL, "low", None)))
+
+
 def test_coder_problem_rejects_mixed_coders_even_with_any_coder():
     other = ("claude-haiku-5-5", "none", "medium")
     for any_coder in (False, True):
