@@ -1,0 +1,26 @@
+{
+  "inputs_sha256": {
+    "tasks": "1a8aba250c79988df73497f853a80e24ae072ecd27c0e0fc3dae69adc94d1270",
+    "scores": "589096fd3240c2ee0539948a9cb277dbd1a2b0753363afc5f09096d379e9a71d"
+  },
+  "agent_version": null,
+  "pilot": true,
+  "bootstrap_resamples": 10000,
+  "bootstrap_seed": 6080,
+  "alpha": 0.05,
+  "configs": {
+    "gemini-4-hydrogen|low": "gemini_low",
+    "gemini-4-hydrogen|medium": "gemini_think",
+    "claude-haiku-5-5|none": "haiku_none",
+    "claude-haiku-5-5|medium": "haiku_think",
+    "claude-sonnet-5-5|between_tools": "sonnet_none"
+  },
+  "fund_sets_run": 20,
+  "packages": {
+    "python": "3.13.5",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scipy": "1.18.1",
+    "statsmodels": "0.15.0"
+  }
+}

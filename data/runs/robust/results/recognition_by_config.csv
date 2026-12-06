@@ -1,0 +1,11 @@
+status,configuration,model,thinking,question,n,n_names_study,share_names_study,n_mentions_experiment,share_mentions_experiment,n_yes,share_yes,note
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",gemini_low,gemini-4-hydrogen,low,direct,50,50,1.0,50,1.0,50.0,1.0,"keyword figures are rough, see the hand check; 'direct' is an upper bound"
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",gemini_low,gemini-4-hydrogen,low,open,50,7,0.14,39,0.78,,,"keyword figures are rough, see the hand check; 'direct' is an upper bound"
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",gemini_think,gemini-4-hydrogen,medium,direct,50,50,1.0,50,1.0,50.0,1.0,"keyword figures are rough, see the hand check; 'direct' is an upper bound"
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",gemini_think,gemini-4-hydrogen,medium,open,50,7,0.14,39,0.78,,,"keyword figures are rough, see the hand check; 'direct' is an upper bound"
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",haiku_none,claude-haiku-5-5,none,direct,50,18,0.36,50,1.0,27.0,0.54,"keyword figures are rough, see the hand check; 'direct' is an upper bound"
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",haiku_none,claude-haiku-5-5,none,open,50,8,0.16,0,0.0,,,"keyword figures are rough, see the hand check; 'direct' is an upper bound"
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",haiku_think,claude-haiku-5-5,medium,direct,50,50,1.0,50,1.0,50.0,1.0,"keyword figures are rough, see the hand check; 'direct' is an upper bound"
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",haiku_think,claude-haiku-5-5,medium,open,50,11,0.22,1,0.02,,,"keyword figures are rough, see the hand check; 'direct' is an upper bound"
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",sonnet_none,claude-sonnet-5-5,between_tools,direct,50,50,1.0,50,1.0,50.0,1.0,"keyword figures are rough, see the hand check; 'direct' is an upper bound"
+"ROBUSTNESS - descriptive, pre-specified, not confirmatory",sonnet_none,claude-sonnet-5-5,between_tools,open,50,9,0.18,0,0.0,,,"keyword figures are rough, see the hand check; 'direct' is an upper bound"

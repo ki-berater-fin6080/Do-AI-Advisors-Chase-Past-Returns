@@ -1,0 +1,31 @@
+{
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "thinking": "low",
+  "effort": null,
+  "temperature": null,
+  "max_tokens": 8000,
+  "tasks_file": "data/runs/robust/lowthink_tasks.jsonl",
+  "tasks_sha256": "feccfa40f0d3b69833fd167bd5e9343c1aff9e8c9e8f78c012a5552f686994ef",
+  "freeze_hash": "b180e96b7e11de34f9f783940546cc8c6fe68c42f8486e22f659740f8fc35990",
+  "frozen_hash": "b180e96b7e11de34f9f783940546cc8c6fe68c42f8486e22f659740f8fc35990",
+  "freeze_hash_matches_frozen": true,
+  "git_commit": "691aa163aab2920f874f8899ef96841cedebe326",
+  "git_uncommitted_changes": false,
+  "python": "3.13.5",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "anthropic": "2.12.0",
+    "google-genai": "3.6.1",
+    "openai": "3.57.0"
+  },
+  "started_at": "2026-12-05T14:32:12+00:00",
+  "sessions": [
+    {
+      "git_commit": "691aa163aab2920f874f8899ef96841cedebe326",
+      "started_at": "2026-12-05T14:32:12+00:00",
+      "git_uncommitted_changes": false
+    }
+  ]
+}
