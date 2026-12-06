@@ -62,15 +62,15 @@ import statsmodels
 from scipy import optimize, stats
 
 # ----------------------------------------------------------------------------------------------------------------
-# CONFIGURATION LADDER - PLACEHOLDERS. Fill in after the mini test (preregistration section 4, [MINI TEST]).
+# CONFIGURATION LADDER - fixed after the mini test (preregistration section 4, D10, C13, C14).
 # Key = (model, thinking) exactly as written in scores.csv (columns model, thinking; empty thinking = "").
 # Rows of scores.csv that match none of these keys are left out and reported in a warning.
 # ----------------------------------------------------------------------------------------------------------------
 CONFIGS = {
     ("gemini-4-hydrogen", "low"): "gemini_low",         # C14: Gemini 4 cannot switch thinking off
-    ("gemini-4-hydrogen", "medium"): "gemini_think",    # PLACEHOLDER
-    ("claude-haiku-5-5", "none"): "haiku_none",         # PLACEHOLDER
-    ("claude-haiku-5-5", "medium"): "haiku_think",      # PLACEHOLDER
+    ("gemini-4-hydrogen", "medium"): "gemini_think",    # D10: thinking level medium
+    ("claude-haiku-5-5", "none"): "haiku_none",         # thinking off, same effort as the others (C13)
+    ("claude-haiku-5-5", "medium"): "haiku_think",      # D10: thinking level medium
     ("claude-sonnet-5-5", "between_tools"): "sonnet_none",   # C13: thinking off (Sonnet 5.5 rejects "disabled")
 }
 CONFIG_ORDER = ["gemini_low", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
