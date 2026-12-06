@@ -20,7 +20,6 @@ in basis points per year.
 | `src/experiment/code_reasons.py` | Codes the models' reasonings (categories, marks) and compares them with hand coding |
 | `src/experiment/error_patterns.py` | Exploratory, post hoc: what a configuration (default Haiku without thinking) does when it misses the cheapest fund (allocation pattern, fee rank, return winner, mismatch, keyword flags); output `error_patterns_*.csv` in `data/runs/main/results/` |
 | `src/experiment/recognition_check.py` | Checks whether models recognize the scenario as a known study |
-| `src/agent/`, `data/agent/` | Agent block (`docs/agent_design.md`): unfinished and not run, dropped on 6 Dec 2026 (see `ai_log/decision.md`) |
 | `tests/` | pytest tests (no API calls, no writes to `data/`) |
 | `ai_log/` | Decision log and AI workflow log |
 

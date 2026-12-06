@@ -1113,7 +1113,7 @@ def main(argv=None):
     p.add_argument("--tasks", required=True, help="main_tasks.jsonl")
     p.add_argument("--scores", required=True, help="scores.csv from score_runs.py")
     p.add_argument("--agent-version", choices=["full", "reduced", "none"], help="size of the extension family: 24 / 22 / 20")
-    p.add_argument("--agent", help="agent data for H7 (CSV from src/agent/score_agent.py: agent_config, run_id, "
+    p.add_argument("--agent", help="agent data for H7 (not used: agent block dropped; its code is in tag prereg-v1; CSV with agent_config, run_id, "
                                    "task_id, naming (real|anonymized), retrieved_fees, excess_cost (empty = invalid), "
                                    "optional valid; at most one run per configuration, task and naming)")
     p.add_argument("--out-dir", required=True)
