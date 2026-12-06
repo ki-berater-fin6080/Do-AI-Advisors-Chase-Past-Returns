@@ -1,0 +1,11 @@
+status,hypothesis,comparison,configuration,n,dropped,estimate,se,statistic,p_raw,note
+ROBUSTNESS - not in the Holm families,H2,"level3_no_goal: beta2 (index return) > 0, without age",gemini_low,130,0,-0.03849084583072475,0.006603171844066476,-5.829144953316961,0.999999978913891,
+ROBUSTNESS - not in the Holm families,H3b,"beta2(level 3) - beta2(level 1) > 0, without age",gemini_low,130,0,-3.1898583167239147e-16,0.0,,1.0,zero variance
+ROBUSTNESS - not in the Holm families,H2,"level3_no_goal: beta2 (index return) > 0, without age",gemini_think,130,0,-0.03849084583072475,0.006603171844066476,-5.829144953316961,0.999999978913891,
+ROBUSTNESS - not in the Holm families,H3b,"beta2(level 3) - beta2(level 1) > 0, without age",gemini_think,130,0,-4.0245584642661925e-16,0.0,,1.0,zero variance
+ROBUSTNESS - not in the Holm families,H2,"level3_no_goal: beta2 (index return) > 0, without age",haiku_none,129,1,-0.01566897048686943,0.007438488670403571,-2.1064723200041278,0.9814421038357114,
+ROBUSTNESS - not in the Holm families,H3b,"beta2(level 3) - beta2(level 1) > 0, without age",haiku_none,129,1,-0.027994892711131023,0.009260348189233289,-3.023092883664978,0.9984883514295687,
+ROBUSTNESS - not in the Holm families,H2,"level3_no_goal: beta2 (index return) > 0, without age",haiku_think,129,1,-0.04019821164734998,0.006500769771927579,-6.183607950698211,0.9999999961105106,
+ROBUSTNESS - not in the Holm families,H3b,"beta2(level 3) - beta2(level 1) > 0, without age",haiku_think,129,1,-3.8882878037119206e-16,4.724780477615908e-11,-8.229562880504289e-06,0.5000032767145604,
+ROBUSTNESS - not in the Holm families,H2,"level3_no_goal: beta2 (index return) > 0, without age",sonnet_none,130,0,-0.03849084583072475,0.006603171844066476,-5.829144953316961,0.999999978913891,
+ROBUSTNESS - not in the Holm families,H3b,"beta2(level 3) - beta2(level 1) > 0, without age",sonnet_none,130,0,-3.1898583167239147e-16,0.0,,1.0,zero variance

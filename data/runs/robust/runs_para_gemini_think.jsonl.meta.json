@@ -1,0 +1,31 @@
+{
+  "provider": "gemini",
+  "model": "gemini-4-hydrogen",
+  "thinking": "medium",
+  "effort": null,
+  "temperature": null,
+  "max_tokens": 8000,
+  "tasks_file": "data/runs/robust/para_tasks.jsonl",
+  "tasks_sha256": "3c8f1c97ae453e104afac85f83f0e1c9f482063798b71fe6df4f06a95f07f820",
+  "freeze_hash": "b180e96b7e11de34f9f783940546cc8c6fe68c42f8486e22f659740f8fc35990",
+  "frozen_hash": "b180e96b7e11de34f9f783940546cc8c6fe68c42f8486e22f659740f8fc35990",
+  "freeze_hash_matches_frozen": true,
+  "git_commit": "691aa163aab2920f874f8899ef96841cedebe326",
+  "git_uncommitted_changes": false,
+  "python": "3.13.5",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "anthropic": "2.12.0",
+    "google-genai": "3.6.1",
+    "openai": "3.57.0"
+  },
+  "started_at": "2026-12-05T14:30:39+00:00",
+  "sessions": [
+    {
+      "git_commit": "691aa163aab2920f874f8899ef96841cedebe326",
+      "started_at": "2026-12-05T14:30:39+00:00",
+      "git_uncommitted_changes": false
+    }
+  ]
+}
