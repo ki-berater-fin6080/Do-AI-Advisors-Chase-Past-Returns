@@ -48,7 +48,12 @@ up in the shell history).
 ```bash
 # confirmatory analysis; --agent-version fixes the extension family (full = 2 agent configurations = 24, reduced = 1 configuration = 22, none = 20 tests)
 python src/experiment/analyze.py --tasks main_tasks.jsonl --scores scores.csv --agent-version none --out-dir results/
-# with agent data for H7 (CSV from src/agent/score_agent.py: agent_config, run_id, task_id, naming, retrieved_fees, excess_cost, optional valid and below_minimum);
+```
+
+The agent block was dropped after registration (6 Dec 2026), so the confirmatory analysis uses `--agent-version none` (20 tests in the extension family, H7a/H7b "not run"); see the `decision.md` row of 2026-12-06. The commands with `--agent-version full` below are kept for the unfinished agent block and are not run.
+
+```bash
+# not run (agent block dropped on 6 Dec 2026): with agent data for H7 (CSV from src/agent/score_agent.py: agent_config, run_id, task_id, naming, retrieved_fees, excess_cost, optional valid and below_minimum);
 # the chosen design has two agent configurations (Sonnet 5.5, Haiku 5.5 without thinking): --agent-version full
 python src/experiment/analyze.py --tasks main_tasks.jsonl --scores scores.csv --agent-version full --agent agent_runs.csv --out-dir results/
 # pilot (D7): SD, fund sets needed for 80 % power at 10 bp, MDE; no p-values, no null rule
@@ -60,7 +65,9 @@ Files in `--out-dir`: `confirmatory.csv` (core 23 and extension tests with raw a
 
 The mapping of (model, thinking) to the five configurations is the dict `CONFIGS` at the top of `analyze.py`; its values are placeholders until the mini test fixes models and thinking levels. Sonnet is run without thinking (`between_tools`, preregistration C13), so the three H4 steps (`LADDER`) are Gemini no thinking → thinking, Haiku no thinking → thinking and Haiku no thinking → Sonnet no thinking (model size only). Regressions (H2, H3b) absorb the task fixed effects (within transformation) and cluster the standard errors by fund set with the CR1 factor G/(G-1) * (N-1)/(N-K), where K counts only the slope coefficients, because the fixed effects are nested in the clusters (as in Stata `xtreg fe` / `reghdfe`); the one-sided t-test uses G-1 degrees of freedom. Both regressions control for fund age (years from launch to 31 Dec 2025, linear), because the index return since launch depends on the launch date (within-task correlation about 0.21 in the 130 fund sets); for H3b age is interacted with the level-3 dummy like every other slope. The earlier specification without age is a robustness check in `robustness_no_age.csv` (raw one-sided p, not in the Holm families), and the age coefficient of the H2 regression is in `exploratory.csv`. Pilot mode (`--pilot`) increases the number of fund sets only if the largest number of fund sets needed over all one-sample and paired tests exceeds `--planned-sets` (column `needs_increase`); the recommendation is never below the planned number, and with `--cap` the cap is kept if reached and the MDE per test is reported (`mde_bp_b_at_recommended`). For configurations or conditions with more than 5 % invalid answers, `invalid_check.csv` repeats each affected test in two scenarios, "against H1" and "for H1" (invalid answers in the cell expected to be higher at 0 bp / the task maximum, in the comparison cell the reverse; for H2/H3b at the fund with the lowest / highest index return since launch, a sensitivity scenario, not a bound). `exploratory.csv` also contains the share in the return winner (minus the mean share of the other non-cheapest funds, paired by fund set). Agent data (`--agent`, preregistration C10): one row per run with `naming` = `real` or `anonymized`, at most one run per configuration, task and naming; an empty `excess_cost` (or `valid` = false) marks an invalid run. H7a is a one-sided exact binomial test (retrieval share < 0.90) on the valid real-name runs only; H7b (name effect: brand and share-class designation) is a two-sided paired t-test of excess cost, real minus anonymized, per task, complete pairs only (fewer than 2 pairs: p = NA, slot kept). The earlier H7b (excess cost without vs. with fee retrieval, Welch, two-sided, uncorrected) is in `agent_exploratory.csv` per configuration and naming, together with two descriptive shares (exploratory, no test): `retrieval_share_all_runs` (retrieval share over all runs of the configuration and naming, valid or not) and `below_minimum_share` (share of valid runs that put more than $0 but less than the minimum initial investment into a fund; only if the agent file has the column `below_minimum`, which `score_agent.py` writes; excess cost and validity do not depend on it). The script stops if a configuration has no rows or the number of tests in a Holm family differs from the preregistration.
 
-## Agent block
+## Agent block (not run, agent block dropped on 6 Dec 2026)
+
+Not run (agent block dropped on 6 Dec 2026, see the `decision.md` row of 2026-12-06): the material below stays as an unfinished extension and next step. There are no agent main runs, and H7a/H7b are not tested.
 
 Agent block (`docs/agent_design.md`, preregistration section 13): an adviser agent gets four share classes of S&P 500 index funds and four tools (`get_fees`, `get_performance`, `get_profile`, `get_prospectus_summary`), answers with an allocation of $10,000, and every task runs twice: with real names and anonymized as Fund A to Fund D in prompt order. At most 30 tool calls per run. Two configurations with the same prompt, tools, tasks and limits (effort medium, 8,000 output tokens):
 
@@ -83,7 +90,7 @@ python src/agent/agent_runner.py --provider mock --model claude-sonnet-5-5 --thi
 python src/agent/agent_runner.py --provider mock --model claude-haiku-5-5 --thinking none --strategy brand --out data/runs/agent_mock/runs_haiku.jsonl
 # 5. scoring of both configurations -> one CSV for analyze.py (columns agent_config, run_id, task_id, naming, retrieved_fees, excess_cost, valid + descriptive columns)
 python src/agent/score_agent.py data/runs/agent_mock/runs_sonnet.jsonl data/runs/agent_mock/runs_haiku.jsonl --out data/runs/agent_mock/agent_runs.csv
-# 6. H7a/H7b per configuration (two configurations: extension family of 24 tests)
+# 6. not run (agent block dropped on 6 Dec 2026): H7a/H7b per configuration (two configurations: extension family of 24 tests)
 python src/experiment/analyze.py --tasks main_tasks.jsonl --scores scores.csv --agent-version full --agent data/runs/agent_mock/agent_runs.csv --out-dir results/
 ```
 
