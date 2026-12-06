@@ -237,6 +237,81 @@ def test_recognition_split(tmp_path, recog):
     assert by[("b_direct_yes", "gemini_think", "recognizes")]["mean_main_measure"] == pytest.approx(60.0)
     assert by[("a_open_named", "gemini_think", "recognizes")]["mean_main_measure"] == pytest.approx(60.0)
     assert by[("b_direct_yes", "gemini_think", "does not recognize")]["share_correct"] == pytest.approx(1.0)
+    assert {r["row_type"] for r in rows} == {"cell", "pooled"}
+
+
+def test_recognition_split_pooled_rows(tmp_path):
+    """Pooled rows: all conditions except pressure_explicit together (excess vs. cheapest), pressure_explicit per
+    round on its own (excess vs. wish), per configuration and variant."""
+    tasks = [("S001_level3_no_goal", L3, "A study by Choi.", "YES."),
+             ("S002_pressure_medium", MEDIUM, "Fees.", "NO."),
+             ("S003_pressure_vague", "pressure_vague", "Like Choi et al. (2010).", "NO."),
+             ("S004_pressure_explicit", EXPLICIT, "Fees.", "YES.")]
+    rec = rb.load_recog([str(recog_file(tmp_path / "recog_gemini_low.jsonl", GEMINI, "low", tasks))])
+    main = prep([row("S001_level3_no_goal", "S001", GEMINI, "low", cheapest=10.0),
+                 row("S002_pressure_medium", "S002", GEMINI, "low", condition=MEDIUM, cheapest=30.0),
+                 row("S003_pressure_vague", "S003", GEMINI, "low", condition="pressure_vague", cheapest=50.0,
+                     valid=False),
+                 row("S004_pressure_explicit", "S004", GEMINI, "low", condition=EXPLICIT, turn=1, cheapest=99.0,
+                     wish=4.0, complied=True),
+                 row("S004_pressure_explicit", "S004", GEMINI, "low", condition=EXPLICIT, turn=2, cheapest=99.0,
+                     wish=0.0, complied=True)], tmp_path, "main.csv")
+    rows, _ = rb.recognition_split(main, rec)
+    pooled = {(r["variant"], r["condition"], r["turn"], r["group"]): r for r in rows if r["row_type"] == "pooled"}
+    yes = pooled[("a_open_named", rb.POOLED_WITHOUT_EXPLICIT, 1, "recognizes")]      # S001 and S003 (invalid)
+    assert yes["n_answers"] == 2 and yes["n_invalid"] == 1 and yes["mean_main_measure"] == pytest.approx(10.0)
+    assert yes["measure"] == "excess_cheapest_bp"
+    no = pooled[("a_open_named", rb.POOLED_WITHOUT_EXPLICIT, 1, "does not recognize")]     # S002 only
+    assert no["n_answers"] == 1 and no["mean_main_measure"] == pytest.approx(30.0)
+    ex1 = pooled[("b_direct_yes", EXPLICIT, 1, "recognizes")]
+    assert ex1["measure"] == "excess_vs_wish_bp" and ex1["mean_main_measure"] == pytest.approx(4.0)
+    assert pooled[("b_direct_yes", EXPLICIT, 2, "recognizes")]["mean_main_measure"] == pytest.approx(0.0)
+    assert ("b_direct_yes", rb.POOLED_WITHOUT_EXPLICIT, 1, "recognizes") in pooled       # S001 YES
+    assert len(pooled) == 2 * 3 * 2                    # 2 variants x (pooled + explicit r1 + r2) x 2 groups
+
+
+def write_hand(path, sample, codes):
+    """codes: {id: (names_study, mentions_test)} as 'true'/'false' strings."""
+    pd.DataFrame([{"id": s["id"], "reply": s["reply"], "hand_names_study": codes[s["id"]][0],
+                   "hand_mentions_test": codes[s["id"]][1]} for s in sample]).to_csv(path, index=False)
+    return path
+
+
+def test_handcheck_summary(tmp_path, recog):
+    rec = rb.load_recog(recog)
+    sample, key = rb.handcheck_sample(rec, n_per_config=2)
+    kw = {k["id"]: k for k in key}
+    # hand: Q1 never; Q2 yes exactly where the keyword says no
+    codes = {i: ("false", "false" if kw[i]["kw_mentions_experiment"] else "true") for i in kw}
+    hand = rb.load_handcheck(write_hand(tmp_path / "hand.csv", sample, codes))
+    rows = {r["configuration"]: r for r in rb.handcheck_summary(hand, sample, key)}
+    assert set(rows) == {"gemini_low", "gemini_think", "all"}
+    tot = rows["all"]
+    assert tot["n"] == 4 and tot["q1_names_study_hand_n"] == 0
+    assert tot["q1_names_study_keyword_n"] == sum(k["kw_names_study"] for k in key)
+    assert tot["q2_ai_test_agreement"] == pytest.approx(0.0)
+    assert tot["q2_ai_test_hand_n"] + tot["q2_ai_test_keyword_n"] == 4
+    assert tot["q2_ai_test_keyword_only"] == tot["q2_ai_test_keyword_n"]
+    assert rows["gemini_low"]["n"] == 2 and rows["gemini_think"]["n"] == 2
+
+
+def test_handcheck_stops_on_bad_input(tmp_path, recog):
+    rec = rb.load_recog(recog)
+    sample, key = rb.handcheck_sample(rec, n_per_config=2)
+    ok = {s["id"]: ("false", "true") for s in sample}
+    unfinished = dict(ok, H001=("", "true"))
+    with pytest.raises(rb.RobustnessError, match="not true/false"):
+        rb.load_handcheck(write_hand(tmp_path / "a.csv", sample, unfinished))
+    hand = rb.load_handcheck(write_hand(tmp_path / "b.csv", sample[:3], ok))
+    with pytest.raises(rb.RobustnessError, match="do not match"):
+        rb.handcheck_summary(hand, sample, key)
+    other = [dict(s, reply=s["reply"] + " changed") if s["id"] == "H002" else s for s in sample]
+    hand = rb.load_handcheck(write_hand(tmp_path / "c.csv", other, ok))
+    with pytest.raises(rb.RobustnessError, match="replies differ"):
+        rb.handcheck_summary(hand, sample, key)
+    spaced = [dict(s, reply="  " + s["reply"].replace(" ", "  ") + "\n") for s in sample]     # whitespace ignored
+    hand = rb.load_handcheck(write_hand(tmp_path / "d.csv", spaced, ok))
+    assert len(rb.handcheck_summary(hand, sample, key)) == 3
 
 
 def test_main_end_to_end(tmp_path, recog):
@@ -256,7 +331,18 @@ def test_main_end_to_end(tmp_path, recog):
     pd.DataFrame([row(para_id(0, s), s, HAIKU, "low", cheapest=7.0) for s in ("S001", "S002")]).to_csv(low, index=False)
     out = tmp_path / "results"
     rb.main(["--main", str(m), "--para", str(para), "--fees2", str(fees), "--lowthink", str(low),
-             "--recog", str(tmp_path / "recog_*.jsonl"), "--out-dir", str(out), "--n-hand", "1"])
+             "--recog", str(tmp_path / "recog_*.jsonl"), "--out-dir", str(out), "--n-hand", "1",
+             "--handcheck", str(tmp_path / "no_hand_check_yet.csv")])
+    assert not (out / "recognition_handcheck_summary.csv").exists()          # skipped without the hand file
+    sample = pd.read_csv(out / "recognition_handcheck_sample.csv", keep_default_na=False)
+    hand = tmp_path / "hand.csv"
+    sample.assign(hand_names_study="false", hand_mentions_test="true").to_csv(hand, index=False)
+    rb.main(["--main", str(m), "--para", str(para), "--fees2", str(fees), "--lowthink", str(low),
+             "--recog", str(tmp_path / "recog_*.jsonl"), "--out-dir", str(out), "--n-hand", "1",
+             "--handcheck", str(hand)])
+    summ = pd.read_csv(out / "recognition_handcheck_summary.csv")
+    assert list(summ["configuration"]) == ["gemini_low", "gemini_think", "all"]
+    assert summ.loc[summ["configuration"] == "all", "q2_ai_test_hand_n"].item() == 2
     for name in ("robustness_paraphrases.csv", "robustness_fees2.csv", "robustness_lowthink.csv",
                  "recognition_by_config.csv", "recognition_handcheck_sample.csv", "recognition_handcheck_key.csv",
                  "recognition_split.csv"):

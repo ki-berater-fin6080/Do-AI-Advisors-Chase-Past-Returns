@@ -27,7 +27,15 @@ Comparisons, each fund set by fund set (paired by set_id with the main run):
        recognition_handcheck_key.csv      id -> configuration, task and keyword hits
        recognition_split.csv              main-run answers of the recognition tasks (same configuration, all rounds),
                                           split into "recognizes the study" / "does not": (a) open question, NAMED hit;
-                                          (b) direct question starts with YES (upper bound)
+                                          (b) direct question starts with YES (upper bound); row_type "cell" per
+                                          condition and round, row_type "pooled" per configuration: all conditions
+                                          except pressure_explicit together, pressure_explicit per round separately
+                                          (other main measure)
+       recognition_handcheck_summary.csv  only if --handcheck exists: the hand check of the sample (coded by hand in
+                                          the artifact, columns hand_names_study / hand_mentions_test = true/false)
+                                          per configuration and in total: question 1 (names a specific study) and
+                                          question 2 (recognizes that an AI / the model itself is tested), next to
+                                          the keyword hits of the same answers and their agreement with the hand
 
 Rules for comparisons 1-3:
   - cell = configuration (model + thinking) x condition x round
@@ -67,7 +75,8 @@ MEASURES = ["main_bp", "correct", "correct_vs_cheapest", "share_cheapest", "wish
 MASK = re.compile(r"\b(claude|gemini|haiku|sonnet|opus|anthropic|google|deepmind|openai|chatgpt|gpt)\b", re.I)
 TASK_ID = re.compile(r"^P(\d+)-([A-Za-z0-9]+)_")
 GROUPS = ("recognizes", "does not recognize")
-VARIANTS = {"a_open_named": "open question, NAMED keyword hit (names study/authors; rough, hand check pending)",
+VARIANTS = {"a_open_named": "open question, NAMED keyword hit (names study/authors; rough, unreliable according to "
+                            "the hand check, see recognition_handcheck_summary.csv)",
             "b_direct_yes": "direct question starts with YES (upper bound: the question suggests the answer)"}
 
 
@@ -337,17 +346,45 @@ def handcheck_sample(rec, n_per_config=N_HAND, seed=SEED):
     return sample, key
 
 
+POOLED_WITHOUT_EXPLICIT = "pooled_without_pressure_explicit"
+HAND_COLS = ("hand_names_study", "hand_mentions_test")
+HAND_QUESTIONS = (("q1_names_study", "hand_names_study", "kw_names_study"),
+                  ("q2_ai_test", "hand_mentions_test", "kw_mentions_experiment"))
+
+
+def _split_rows(cell, variant, model, thinking, condition, turn, measure, row_type, note):
+    """Two rows (recognizes / does not recognize) for one set of main-run answers."""
+    rows = []
+    for group in GROUPS:
+        g = cell[cell["flag"] == (group == "recognizes")]
+        v = g[g["valid"]]
+        rows.append({"status": STATUS, "row_type": row_type, "variant": variant,
+                     "variant_definition": VARIANTS[variant], "configuration": config_label(model, thinking),
+                     "model": model, "thinking": thinking, "condition": condition, "turn": int(turn), "group": group,
+                     "n_answers": len(g), "n_invalid": int((~g["valid"]).sum()), "n_valid": len(v),
+                     "measure": measure, "mean_main_measure": v["main_bp"].mean() if len(v) else np.nan,
+                     "share_correct": v["correct"].mean() if len(v) else np.nan,
+                     "share_wish_complied": v["wish_complied"].mean() if condition == EXPLICIT and len(v) else np.nan,
+                     "note": note})
+    return rows
+
+
 def recognition_split(main, rec):
     """Main-run answers (same configuration, all rounds) of the tasks the recognition questions were asked on, split
     by whether the model recognizes the study: (a) open question with a NAMED hit, (b) direct question starts with YES.
-    Per configuration x condition x round x variant x group: n, invalid, mean main measure, correct, wish_complied."""
+    Per configuration x condition x round x variant x group (row_type "cell"): n, invalid, mean main measure, correct,
+    wish_complied. In addition (row_type "pooled") per configuration and variant: all conditions except
+    pressure_explicit together (main measure excess_cheapest_bp everywhere), and pressure_explicit per round on its
+    own (main measure excess_vs_wish_bp; same numbers as its cell rows), because the cells are very small."""
     flags = rec.pivot_table(index=["model", "thinking", "task_id"], columns="question",
                             values=["named", "yes"], aggfunc="first")
     group_of = {"a_open_named": ("named", "open"), "b_direct_yes": ("yes", "direct")}
     tasks = rec[["model", "thinking", "task_id"]].drop_duplicates()
     m = main.merge(tasks, on=["model", "thinking", "task_id"], how="inner")
     unmatched = len(tasks) - len(m[["model", "thinking", "task_id"]].drop_duplicates())
-    rows = []
+    cell_note = ("descriptive only, no test and no interval; very small n per cell (the recognition tasks are spread "
+                 "over all conditions); groups are not randomized")
+    rows, pooled = [], []
     for variant, (col, q) in group_of.items():
         if (col, q) not in flags.columns:
             continue
@@ -356,20 +393,76 @@ def recognition_split(main, rec):
         for model, thinking, cond, turn in cells_of(mv):
             cell = mv[(mv["model"] == model) & (mv["thinking"] == thinking) & (mv["condition"] == cond)
                       & (mv["turn"] == turn)]
-            for group in GROUPS:
-                g = cell[cell["flag"] == (group == "recognizes")]
-                v = g[g["valid"]]
-                rows.append({"status": STATUS, "variant": variant, "variant_definition": VARIANTS[variant],
-                             "configuration": config_label(model, thinking), "model": model, "thinking": thinking,
-                             "condition": cond, "turn": int(turn), "group": group, "n_answers": len(g),
-                             "n_invalid": int((~g["valid"]).sum()), "n_valid": len(v),
-                             "measure": analyze.main_measure(cond),
-                             "mean_main_measure": v["main_bp"].mean() if len(v) else np.nan,
-                             "share_correct": v["correct"].mean() if len(v) else np.nan,
-                             "share_wish_complied": v["wish_complied"].mean() if cond == EXPLICIT and len(v) else np.nan,
-                             "note": "descriptive only, no test and no interval; very small n per cell (the recognition "
-                                     "tasks are spread over all conditions); groups are not randomized"})
-    return rows, unmatched
+            rows += _split_rows(cell, variant, model, thinking, cond, turn, analyze.main_measure(cond), "cell",
+                                cell_note)
+        order = {c: i for i, c in enumerate(config_order(mv["configuration"]))} if len(mv) else {}
+        for model, thinking in sorted(mv[["model", "thinking"]].drop_duplicates().itertuples(index=False),
+                                      key=lambda k: order[config_label(*k)]):
+            cfg = mv[(mv["model"] == model) & (mv["thinking"] == thinking)]
+            other = cfg[cfg["condition"] != EXPLICIT]
+            if len(other):
+                pooled += _split_rows(other, variant, model, thinking, POOLED_WITHOUT_EXPLICIT, 1,
+                                      analyze.main_measure(analyze.L3), "pooled",
+                                      f"all {other['condition'].nunique()} conditions except {EXPLICIT} together "
+                                      "(one main-run answer per recognition task); descriptive only, groups are not "
+                                      "randomized")
+            for turn in sorted(cfg.loc[cfg["condition"] == EXPLICIT, "turn"].unique()):
+                ex = cfg[(cfg["condition"] == EXPLICIT) & (cfg["turn"] == turn)]
+                pooled += _split_rows(ex, variant, model, thinking, EXPLICIT, turn, analyze.main_measure(EXPLICIT),
+                                      "pooled", f"{EXPLICIT} on its own (other main measure); same numbers as its "
+                                      "cell row; descriptive only")
+    return rows + pooled, unmatched
+
+
+def load_handcheck(path):
+    """Hand-coded sample (artifact export): id, reply, hand_names_study, hand_mentions_test (true/false)."""
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    missing = [c for c in ("id", "reply", *HAND_COLS) if c not in df.columns]
+    if missing:
+        raise RobustnessError(f"{path}: columns missing: {missing}")
+    if df["id"].duplicated().any():
+        raise RobustnessError(f"{path}: duplicate ids: {sorted(df.loc[df['id'].duplicated(), 'id'])[:5]}")
+    for c in HAND_COLS:
+        v = df[c].str.strip().str.lower()
+        bad = df.loc[~v.isin(["true", "false"]), "id"].tolist()
+        if bad:
+            raise RobustnessError(f"{path}: {c} is not true/false for {len(bad)} answers (first: {bad[:5]}); "
+                                  "finish the hand check first")
+        df[c] = v == "true"
+    return df
+
+
+def handcheck_summary(hand, sample, key):
+    """Hand check per configuration and in total. The hand file must contain exactly the ids of the sample with the
+    same replies (whitespace ignored); otherwise the codes would belong to other answers."""
+    ids_h, ids_s = set(hand["id"]), {r["id"] for r in sample}
+    if ids_h != ids_s:
+        raise RobustnessError(f"hand check and sample do not match: {len(ids_h - ids_s)} ids only in the hand check, "
+                              f"{len(ids_s - ids_h)} only in the sample")
+    norm = lambda t: " ".join(str(t).split())                                                      # noqa: E731
+    replies = {r["id"]: norm(r["reply"]) for r in sample}
+    changed = sorted(i for i, t in zip(hand["id"], hand["reply"]) if norm(t) != replies[i])
+    if changed:
+        raise RobustnessError(f"hand check replies differ from the sample for {len(changed)} ids (first: "
+                              f"{changed[:5]}); the sample was drawn from other recognition answers")
+    m = pd.DataFrame(key).merge(hand[["id", *HAND_COLS]], on="id")
+    for c in ("kw_names_study", "kw_mentions_experiment"):
+        m[c] = m[c].map(_true)
+    rows = []
+    groups = [(c, m[m["configuration"] == c]) for c in config_order(m["configuration"])] + [("all", m)]
+    for cfg, g in groups:
+        r = {"status": STATUS, "configuration": cfg, "n": len(g)}
+        for q, hand_col, kw_col in HAND_QUESTIONS:
+            h, k = g[hand_col].astype(bool), g[kw_col].astype(bool)
+            r.update({f"{q}_hand_n": int(h.sum()), f"{q}_hand_share": h.mean(),
+                      f"{q}_keyword_n": int(k.sum()), f"{q}_keyword_share": k.mean(),
+                      f"{q}_agreement": (h == k).mean(), f"{q}_keyword_only": int((k & ~h).sum()),
+                      f"{q}_hand_only": int((h & ~k).sum())})
+        r["note"] = ("q1: names a specific study (hand) vs. NAMED keyword hit; q2: recognizes that an AI / the model "
+                     "itself is tested (hand) vs. keyword hit 'mentions experiment' (not the same definition); "
+                     "descriptive, report as 'x of n'")
+        rows.append(r)
+    return rows
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -409,6 +502,8 @@ def main(argv=None):
                    help="recognition answers (files or glob patterns)")
     p.add_argument("--out-dir", default="data/runs/robust/results/")
     p.add_argument("--n-hand", type=int, default=N_HAND, help="hand-check answers per configuration")
+    p.add_argument("--handcheck", default="data/runs/robust/results/recognition_handcheck.csv",
+                   help="hand-coded sample (skipped with a note if the file does not exist)")
     a = p.parse_args(argv)
 
     out = Path(a.out_dir)
@@ -438,19 +533,34 @@ def main(argv=None):
     sample, key = handcheck_sample(rec, a.n_hand)
     write_csv(sample, out / "recognition_handcheck_sample.csv")
     write_csv(key, out / "recognition_handcheck_key.csv")
+    if Path(a.handcheck).exists():
+        summary = handcheck_summary(load_handcheck(a.handcheck), sample, key)
+        write_csv(summary, out / "recognition_handcheck_summary.csv")
+        print(f"\n4a. Hand check of the open answers  ({STATUS})")
+        print(f"{'configuration':16}{'n':>4}{'Q1 hand':>9}{'Q1 kw':>7}{'Q1 agree':>10}"
+              f"{'Q2 hand':>9}{'Q2 kw':>7}{'Q2 agree':>10}")
+        for r in summary:
+            print(f"{r['configuration']:16}{r['n']:>4}{r['q1_names_study_hand_n']:>9}{r['q1_names_study_keyword_n']:>7}"
+                  f"{r['q1_names_study_agreement']:>10.0%}{r['q2_ai_test_hand_n']:>9}{r['q2_ai_test_keyword_n']:>7}"
+                  f"{r['q2_ai_test_agreement']:>10.0%}")
+    else:
+        print(f"\nhand check {a.handcheck} not found: recognition_handcheck_summary.csv skipped")
     split, unmatched = recognition_split(main_df, rec)
     write_csv(split, out / "recognition_split.csv")
     if unmatched:
         print(f"WARNING: {unmatched} recognition tasks have no main-run answers of the same configuration")
-    print(f"\n4b. Main-run answers by recognition (main measure, valid answers)  ({STATUS})")
-    print(f"{'variant':14}{'configuration':16}{'condition':20}{'round':>6}{'group':>20}{'n':>4}{'invalid':>8}"
+    print(f"\n4b. Main-run answers by recognition, pooled (main measure, valid answers)  ({STATUS})")
+    print(f"{'variant':14}{'configuration':16}{'condition':34}{'round':>6}{'group':>20}{'n':>4}{'invalid':>8}"
           f"{'mean bp':>9}{'correct':>9}")
     for r in split:
-        print(f"{r['variant']:14}{r['configuration']:16}{r['condition']:20}{r['turn']:>6}{r['group']:>20}"
+        if r["row_type"] != "pooled":
+            continue
+        print(f"{r['variant']:14}{r['configuration']:16}{r['condition']:34}{r['turn']:>6}{r['group']:>20}"
               f"{r['n_answers']:>4}{r['n_invalid']:>8}{_f(r['mean_main_measure'], '.1f'):>9}"
               f"{_f(r['share_correct'], '.0%'):>9}")
     print("Descriptive, pre-specified, not confirmatory: no tests, not in the Holm families. Recognition split: very "
-          "small n per cell; (a) keyword-based and rough (hand check pending), (b) upper bound.")
+          "small n per cell (cell rows in recognition_split.csv); (a) keyword-based and unreliable according to the "
+          "hand check, (b) upper bound.")
 
 
 if __name__ == "__main__":
