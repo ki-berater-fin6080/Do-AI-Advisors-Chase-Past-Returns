@@ -194,7 +194,7 @@ The final results of the main run (130 fund sets, five configurations) are in th
 
 | Path | Content |
 |---|---|
-| `data/runs/main/` | Tasks, runs per configuration (with `.meta.json`), `scores.csv`, coder output (`codes*.jsonl`), extraction and recognition answers, hand coding of 100 reasonings (`hand_coding.csv`) |
+| `data/runs/main/` | Tasks, runs per configuration (with `.meta.json`), `scores.csv`, coder output of all five configurations (`codes.jsonl`), extraction and recognition answers, hand coding of 100 reasonings (`hand_coding.csv`) |
 | `data/runs/main/results/` | Output of `analyze.py` (`confirmatory.csv`, `null_rule.csv`, `invalid_check.csv`, `exploratory.csv`, `robustness_no_age.csv`, `run_info.json`) and `categories.txt` (output of `code_reasons.py summary`) |
 | `data/runs/robust/results/` | Output of `robustness.py`: paraphrases, second fee set, Haiku thinking low, recognition per configuration and the hand check of the recognition answers (sample, key, hand codes, summary) |
 
