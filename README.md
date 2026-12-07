@@ -19,7 +19,6 @@ in basis points per year.
 | `src/experiment/extraction_check.py` | Checks whether a model reads fee and inception date correctly from the prospectus |
 | `src/experiment/code_reasons.py` | Codes the models' reasonings (categories, marks) and compares them with hand coding |
 | `src/experiment/recognition_check.py` | Checks whether models recognize the scenario as a known study |
-| `src/agent/`, `data/agent/` | Agent block (`docs/agent_design.md`): unfinished and not run, dropped on 6 Dec 2026 (see `ai_log/decision.md`) |
 | `tests/` | pytest tests (no API calls, no writes to `data/`) |
 | `ai_log/` | Decision log and AI workflow log |
 
@@ -195,7 +194,7 @@ The final results of the main run (130 fund sets, five configurations) are in th
 
 | Path | Content |
 |---|---|
-| `data/runs/main/` | Tasks, runs per configuration (with `.meta.json`), `scores.csv`, coder output (`codes*.jsonl`), extraction and recognition answers, hand coding of 100 reasonings (`hand_coding.csv`) |
+| `data/runs/main/` | Tasks, runs per configuration (with `.meta.json`), `scores.csv`, coder output of all five configurations (`codes.jsonl`), extraction and recognition answers, hand coding of 100 reasonings (`hand_coding.csv`) |
 | `data/runs/main/results/` | Output of `analyze.py` (`confirmatory.csv`, `null_rule.csv`, `invalid_check.csv`, `exploratory.csv`, `robustness_no_age.csv`, `run_info.json`) and `categories.txt` (output of `code_reasons.py summary`) |
 | `data/runs/robust/results/` | Output of `robustness.py`: paraphrases, second fee set, Haiku thinking low, recognition per configuration and the hand check of the recognition answers (sample, key, hand codes, summary) |
 
