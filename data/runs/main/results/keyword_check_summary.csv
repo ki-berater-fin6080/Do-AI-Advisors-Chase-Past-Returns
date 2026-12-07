@@ -1,0 +1,2 @@
+status,n_checked,n_missing,flag_and_hand_yes,flag_hand_no,no_flag_hand_yes,no_flag_hand_no,agreement,share_hand_yes_among_flagged,share_hand_yes_among_unflagged
+"EXPLORATORY - post hoc, not preregistered, no tests",30,0,15,0,13,2,0.567,1.0,0.867
