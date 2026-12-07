@@ -79,7 +79,19 @@ def test_answer_rows_and_summary(tmp_path):
     assert tot["single_return_winner"] == 1 and tot["single_return_winner_expected_at_random"] == 1.0
     assert tot["single_mismatch"] == 1 and tot["single_no_mismatch"] == 2
     assert tot["no_mismatch_cites_track_record_or_rating"] == 1 and tot["no_mismatch_calls_ratings_irrelevant"] == 1
+    assert tot["no_mismatch_cites_and_calls_ratings_irrelevant"] == 0
     assert tot["mean_excess_bp_per_wrong_answer"] == pytest.approx((15 + 55 + 52.5 + 115) / 4, abs=0.01)
+
+
+def test_ratings_irrelevant_whole_words_only():
+    def hit(t):
+        return any(p.search(t) for p in ep.RATINGS_IRRELEVANT)
+    assert hit("Star ratings should not drive the choice.")
+    assert hit("It is not about the stars.")
+    assert hit("The 5-star rating shouldn\u2019t matter.") and hit("The 5-star rating shouldn't matter.")
+    assert hit("Ratings are irrelevant here.")
+    assert not hit("The ratings are notable here.")          # "not" inside "notable"
+    assert not hit("Its rating cannot be ignored.")           # "not" inside "cannot"
 
 
 def test_main_writes_files_and_stops_without_code(tmp_path):

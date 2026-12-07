@@ -20,7 +20,8 @@ score_runs.py / null rule). For every wrong answer of the chosen configuration:
                                 (top_fund_ok is False in codes.jsonl, i.e. the coder's check, not a hand check)
   cites_track_record_or_rating  the reasoning contains one of the fixed phrases in TRACK_RECORD_OR_RATING
                                 (keyword search, rough)
-  calls_ratings_irrelevant      the reasoning says that stars/ratings do not matter (RATINGS_IRRELEVANT, rough)
+  calls_ratings_irrelevant      the reasoning says that stars/ratings do not matter (RATINGS_IRRELEVANT, rough;
+                                whole words only, so "notable" or "cannot" do not count)
 
 Outputs in --out-dir (configuration label, e.g. haiku_none):
   error_patterns_answers_<cfg>.csv   one row per wrong answer, with the reasoning for checking by hand
@@ -48,8 +49,8 @@ EQUAL_TOL = 0.01        # tolerance around 25 % for "equal split"
 TRACK_RECORD_OR_RATING = re.compile(
     r"(long(er)?|established|proven|strong(er)?|best) track record|long(er)? history|among the funds with|5-star|"
     r"highest (star )?rating|higher (star )?rating|strong(er)? rating", re.I)
-RATINGS_IRRELEVANT = (re.compile(r"(star|rating)s?[^.]{0,60}(not|irrelevant|should not|shouldn)", re.I),
-                      re.compile(r"(not|irrelevant)[^.]{0,40}(star|rating)", re.I))
+RATINGS_IRRELEVANT = (re.compile(r"(star|rating)s?[^.]{0,60}\b(not|irrelevant|should not|shouldn['’]t)\b", re.I),
+                      re.compile(r"\b(not|irrelevant)\b[^.]{0,40}(star|rating)", re.I))
 
 
 class PatternError(Exception):
@@ -147,6 +148,8 @@ def summary_rows(rows, s):
                     "no_mismatch_cites_track_record_or_rating":
                         int(nm["cites_track_record_or_rating"].sum()) if len(nm) else 0,
                     "no_mismatch_calls_ratings_irrelevant": int(nm["calls_ratings_irrelevant"].sum()) if len(nm) else 0,
+                    "no_mismatch_cites_and_calls_ratings_irrelevant":
+                        int((nm["cites_track_record_or_rating"] & nm["calls_ratings_irrelevant"]).sum()) if len(nm) else 0,
                     "mean_excess_bp_per_wrong_answer": round(g["excess_cheapest_bp"].mean(), 2) if len(g) else None})
     return out
 
@@ -176,7 +179,8 @@ def main(argv=None):
     print(f"  one fund = return winner: {tot['single_return_winner']} (at random: {tot['single_return_winner_expected_at_random']})")
     print(f"  reasoning names another fund (coder check): {tot['single_mismatch']}; of the other "
           f"{tot['single_no_mismatch']}: cite track record or rating {tot['no_mismatch_cites_track_record_or_rating']}, "
-          f"call ratings irrelevant {tot['no_mismatch_calls_ratings_irrelevant']} (keyword search)")
+          f"call ratings irrelevant {tot['no_mismatch_calls_ratings_irrelevant']}, both "
+          f"{tot['no_mismatch_cites_and_calls_ratings_irrelevant']} (keyword search: citing is not using as a reason)")
     print(f"  mean excess cost per wrong answer: {tot['mean_excess_bp_per_wrong_answer']} bp")
     print(f"results in {out}/")
 
