@@ -212,23 +212,31 @@ Luca: aber auch entgegen der begründung immer oder? er argumentiert ja nicht mi
 
 ## Literature research
 
-Instructions given to Claude (claude.ai) and ChatGPT for the literature research and the literature sections of the paper (sections 2.1, 2.2, 5.1 and 5.2, Table 1). Steps 4 and 5 are verbatim (in German, as given); steps 1–3 and 6 are reconstructed from the chat and condensed, not verbatim. Every source was opened and read by Kim (incl. Tiwari's raw data); every statement in the resulting text blocks was checked against the original sentence, and bibliographic details against publisher and database pages. Errors found are listed in the related row: `ai_log/ai_log.md` (7 Dec 2026).
+Instructions given to Claude (claude.ai) and ChatGPT for the literature research and the literature sections of the paper (sections 2.1, 2.2, 5.1 and 5.2, Table 1). The prompts below are reconstructed from the chat and condensed, not verbatim; they show the sequence of the work. Two examples in their original wording follow below. Every source was opened and read by Kim (incl. Tiwari's raw data); every statement in the resulting text blocks was checked against the original sentence, and bibliographic details against publisher and database pages. Errors found are listed in the related row: `ai_log/ai_log.md` (7 Dec 2026).
 
 ```text
-1. [reconstructed] Search for first literature on our research question (do LLM advisors chase past returns when choosing among index funds with identical holdings?). For each study, summarize what it is about: question, design, sample and main result. Then let's check together how well each study fits our design and what it adds.
+1. Search for first literature on our research question (do LLM advisors chase past returns when choosing among index funds with identical holdings?). For each study, summarize what it is about: question, design, sample and main result. Then let's check together how well each study fits our design and what it adds.
 
-2. [reconstructed] I have sent you a few sources that I found myself. What do you think of them: what do they show, and how well do they fit our study?
+2. I have sent you a few sources that I found myself. What do you think of them: what do they show, and how well do they fit our study?
 
-3. [reconstructed] ChatGPT said the following about these sources: [...]. What do you think? Check each point against the original text before you agree or disagree.
+3. ChatGPT said the following about these sources: [...]. What do you think? Check each point against the original text before you agree or disagree.
 
-4. [verbatim] Stelle kritische Rückfragen zu den Quellen: Stichprobe, Methode,
-   Begriffe, Übertragbarkeit auf LLMs. Prüfe jede Zahl und jede Aussage am
-   Originaltext, nicht an Zusammenfassungen.
+4. Ask critical follow-up questions about the sources: sample, method, terms, transferability to LLMs. Check every figure and every statement against the original text, not against summaries.
 
-5. [verbatim] Wenn wir Paper und Report schreiben: Schlag vor, wo und wie wir jede
-   Quelle einbauen. Gib mir für jede Stelle den genauen Satz auf Englisch,
-   wie er im Paper stehen soll, mit dem Originalsatz aus der Quelle
-   daneben, damit ich den Wortlaut selbst prüfen kann.
+5. When we write the paper and the report: suggest where and how we integrate each source. For each passage, give me the exact sentence in English as it should appear in the paper, with the original sentence from the source next to it, so that I can check the wording myself.
 
-6. [reconstructed] Now check how we integrated the sources into the paper and the report. For each citation, give me (a) the passage from the source and its page, so that I can find it, (b) the wording of our sentence as it stands in our text, (c) a brief justification of how the source supports our claim at this point, and (d) whether we paraphrased enough or stayed too close to the original wording.
+6. Now check how we integrated the sources into the paper and the report. For each citation, give me (a) the passage from the source and its page, so that I can find it, (b) the wording of our sentence as it stands in our text, (c) a brief justification of how the source supports our claim at this point, and (d) whether we paraphrased enough or stayed too close to the original wording.
+```
+
+Two examples in the original wording (in German, as given):
+
+```text
+Stelle kritische Rückfragen zu den Quellen: Stichprobe, Methode,
+Begriffe, Übertragbarkeit auf LLMs. Prüfe jede Zahl und jede Aussage am
+Originaltext, nicht an Zusammenfassungen.
+
+Wenn wir Paper und Report schreiben: Schlag vor, wo und wie wir jede
+Quelle einbauen. Gib mir für jede Stelle den genauen Satz auf Englisch,
+wie er im Paper stehen soll, mit dem Originalsatz aus der Quelle
+daneben, damit ich den Wortlaut selbst prüfen kann.
 ```
