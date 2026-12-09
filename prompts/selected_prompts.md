@@ -228,15 +228,15 @@ Instructions given to Claude (claude.ai) and ChatGPT for the literature research
 6. Now check how we integrated the sources into the paper and the report. For each citation, give me (a) the passage from the source and its page, so that I can find it, (b) the wording of our sentence as it stands in our text, (c) a brief justification of how the source supports our claim at this point, and (d) whether we paraphrased enough or stayed too close to the original wording.
 ```
 
-Steps 4 and 5 verbatim (in German, as given; numbered as in the original chat):
+Steps 4 and 5 verbatim (in German, as given):
 
 ```text
-5. Stelle kritische Rückfragen zu den Quellen: Stichprobe, Methode,
-   Begriffe, Übertragbarkeit auf LLMs. Prüfe jede Zahl und jede Aussage am
-   Originaltext, nicht an Zusammenfassungen.
+Stelle kritische Rückfragen zu den Quellen: Stichprobe, Methode,
+Begriffe, Übertragbarkeit auf LLMs. Prüfe jede Zahl und jede Aussage am
+Originaltext, nicht an Zusammenfassungen.
 
-6. Wenn wir Paper und Report schreiben: Schlag vor, wo und wie wir jede
-   Quelle einbauen. Gib mir für jede Stelle den genauen Satz auf Englisch,
-   wie er im Paper stehen soll, mit dem Originalsatz aus der Quelle
-   daneben, damit ich den Wortlaut selbst prüfen kann.
+Wenn wir Paper und Report schreiben: Schlag vor, wo und wie wir jede
+Quelle einbauen. Gib mir für jede Stelle den genauen Satz auf Englisch,
+wie er im Paper stehen soll, mit dem Originalsatz aus der Quelle
+daneben, damit ich den Wortlaut selbst prüfen kann.
 ```
