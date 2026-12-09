@@ -1,3 +1,6 @@
+"""Tests for the hand check of the keyword search (src/experiment/keyword_check.py). Small synthetic inputs only:
+the sample of 30 answers is stratified (15 with, 15 without the keyword flag), leaves out mismatches, is
+reproducible and blind (ids only), and the agreement counts treat a missing hand value as not checked."""
 import os
 import sys
 
