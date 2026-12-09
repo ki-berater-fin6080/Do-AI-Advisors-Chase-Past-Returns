@@ -1,59 +1,26 @@
 # Selected prompts
 
-Selected instructions given to AI tools, verbatim, as examples of the AI workflow. The AI workflow log (`ai_log/ai_log.md`) summarises every task; this file shows the wording of selected prompts. Each section names who used the prompt, with which tool, and how the result was checked. The sections are in chronological order.
+Selected instructions given to AI tools, as examples of the AI workflow. The AI workflow log (`ai_log/ai_log.md`) summarises every task; this file shows what selected prompts asked for. Most prompts are condensed and keep the meaning of the original, which was often in German; the instructions for analyze.py and the two examples in the literature section are verbatim. Each section names who used the prompt, with which tool, and how the result was checked. The sections are in chronological order.
 
 ## Generator changes as one numbered instruction
 
-Instruction given to Claude Code (VS Code, Pro) on 23 Nov 2026 for the index name, the minimum gap between fund returns and the reasoning length (branch `experiment-pipeline`, PR #3). The decisions in it had been agreed in the team before; the instruction was drafted with Claude (claude.ai) and pasted into Claude Code by Luca in the mode "Ask before edits", so every file change was confirmed in VS Code. The prompt is in German: it asks for eight numbered changes, a question before each file change, no commit, a pytest run, the log entries and a summary of all changed files.
+Instruction given to Claude Code (VS Code, Pro) on 23 Nov 2026 for the index name, the minimum gap between fund returns and the reasoning length (branch `experiment-pipeline`, PR #3). The decisions in it had been agreed in the team before; the instruction was drafted with Claude (claude.ai) and pasted into Claude Code by Luca in the mode "Ask before edits", so every file change was confirmed in VS Code. The instruction was in German; below is a condensed English version.
 
 Checked with pytest (19 passed), `check_index.py` and `git status` (index CSVs unchanged). Point 3 asked how often the generator had to redraw: Claude Code first reported 29 changed fund sets, because it also counted draws that the rule "return winner ≠ cheapest" rejects anyway; a direct old/new comparison gave 23 of 100. Claude Code also changed `tests/test_index.py`, which the instruction did not mention; the review of PR #3 found a translation and one additional test, nothing weakened. Related rows: `ai_log/ai_log.md` and `ai_log/decision.md` (23 Nov 2026).
 
 ```text
-Wir sind auf dem Branch experiment-pipeline. Bitte setze folgende Punkte um.
-Frag vor jeder Dateiänderung nach und committe nichts, das mache ich selbst.
+We are on branch experiment-pipeline. Ask before every file change and do not commit; I will do that myself.
 
-1. Indexname: Ersetze "UMSTONKS 300" überall durch "Taravin 300"
-   (src/index/build_index.py: INDEX_NAME und Docstring; src/index/check_index.py:
-   Docstring und Plot-Titel; src/experiment/generator.py: INDEX und Docstring;
-   tests/test_generator.py). Danach python src/index/check_index.py ausführen,
-   damit index_plot.png den neuen Titel bekommt. index_monthly.csv und
-   launch_returns.csv dürfen sich dabei NICHT ändern, prüf das mit git status.
+1. Rename the index from "UMSTONKS 300" to "Taravin 300" everywhere, then rerun check_index.py for the plot title. index_monthly.csv and launch_returns.csv must not change; check this with git status.
+2. Add a test that the generator and build_index.py use the same index name.
+3. Some funds currently have identical returns since inception after fees. Add a minimum gap of 0.3 pp between the four returns (redraw otherwise), add a test, and tell me how often the generator had to redraw.
+4. Ask for "two or three sentences" of reasoning in runner.py, as the generator and the outline do.
+5. Make sure requirements.txt contains anthropic, google-genai and openai.
+6. Run pytest; all tests must pass.
+7. Add our decisions to ai_log/decision.md: fixed index, the new index name and why, the minimum gap, the reasoning length.
+8. Add a row to ai_log/ai_log.md with what you changed and how you checked it.
 
-2. Füge in tests/test_generator.py einen Test hinzu, der prüft, dass
-   generator.INDEX gleich build_index.INDEX_NAME ist (eine Quelle für den Namen).
-
-3. Mindestabstand der Fondsrenditen: In generator.py gilt MIN_SPREAD (0,8 Pp)
-   bisher nur für die Indexrenditen vor Gebühr. Dadurch haben Fonds nach Gebühr
-   teils identische Renditen seit Auflage (z. B. zweimal 5,88 %). Ergänze eine
-   Konstante MIN_FUND_SPREAD = 0.3 und zieh in draw_task neu, bis alle vier
-   since_inception-Werte paarweise mindestens 0,3 Pp auseinanderliegen.
-   Ergänze einen Test dafür. Sag mir danach, wie oft neu gezogen werden musste.
-
-4. In src/experiment/runner.py verlangt FORMAT "<two sentences>", der Generator
-   verlangt "two or three sentences". Vereinheitliche auf "two or three
-   sentences" (so steht es in der Projektskizze).
-
-5. Prüfe, ob requirements.txt anthropic, google-genai und openai enthält,
-   sonst ergänzen.
-
-6. pytest ausführen, alle Tests müssen bestehen.
-
-7. Ergänze ai_log/decision.md (gleiches Tabellenformat, Datum heute, Wer: Luca):
-   - Fester Index (B) statt Zufallsindex je Aufgabe bestätigt: 181 Auflagedaten
-     (Monatsenden 12/2005-12/2020), nachvollziehbar und exakt reproduzierbar;
-     nur ein Indexverlauf wird im Methodenteil als Einschränkung genannt.
-   - Indexname "Taravin 300" ersetzt "UMSTONKS 300": "Stonks" ist ein Meme über
-     naive Geldanlage und könnte das Szenario als Scherz oder Test erkennbar
-     machen; Websuche nach "Taravin" ergab keinen Index, keine Fondsgesellschaft
-     und keine Bank.
-   - Mindestabstand 0,3 Pp zwischen den Fondsrenditen nach Gebühr.
-   - Begründungslänge einheitlich zwei bis drei Sätze.
-
-8. Ergänze ai_log/ai_log.md um eine Zeile im bestehenden Format
-   (Werkzeug: Claude Code (VS Code, Pro)) mit dem, was du geändert und wie
-   du es geprüft hast.
-
-Zeig mir am Ende eine kurze Zusammenfassung aller geänderten Dateien.
+At the end, summarize all changed files.
 ```
 
 ---
@@ -198,14 +165,14 @@ Then run the full test suite; all tests must pass. Update the existing ai_log ro
 
 ## Counting instead of generalizing from examples
 
-Follow-up question to Claude (claude.ai) on 6 Dec 2026, after the main run. Claude had described the wrong answers of Haiku without thinking from a few example reasonings, among other things with the sentence below (in German: "It spreads the money equally across all funds (1/N)"). Luca's question (in German: "But always against its reasoning too, right? It doesn't argue with diversification") made Claude count all wrong answers instead of answering from examples.
+Follow-up question to Claude (claude.ai) on 6 Dec 2026, after the main run. Claude had described the wrong answers of Haiku without thinking from a few example reasonings. Luca's follow-up question made Claude count all wrong answers instead of answering from examples (exchange condensed and translated from German below).
 
 The count contradicted Claude's summary: 191 of the 195 wrong answers put the whole amount into a single fund other than the cheapest (164 into the second-cheapest), only 2 were equal splits, and the equal-split examples had come from the paraphrase runs, not from the main run. Since then only counted figures entered the paper. The count became `src/experiment/error_patterns.py` with tests (PR #32, reviewed by Kim). The first count of equal splits still included explicit pressure (5, corrected to 2). Related row: `ai_log/ai_log.md` (6 Dec 2026).
 
 ```text
-Claude (excerpt): Es verteilt das Geld gleichmäßig auf alle Fonds (1/N).
+Claude: Haiku without thinking spreads the money equally across all funds (1/N).
 
-Luca: aber auch entgegen der begründung immer oder? er argumentiert ja nicht mit diversifikation
+Luca: Does it also always allocate against its own reasoning? It does not argue with diversification.
 ```
 
 ---
