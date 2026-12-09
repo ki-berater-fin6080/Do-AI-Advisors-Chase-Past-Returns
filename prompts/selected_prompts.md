@@ -140,6 +140,16 @@ Then run the full test suite; all tests must pass. Update the existing ai_log ro
 
 ---
 
+## Literature research (Kim)
+
+Instructions given to Claude (claude.ai) and ChatGPT for the literature research and the literature sections of the paper (sections 2.1, 2.2, 5.1 and 5.2, Table 1). Every source was opened and read by Kim (incl. Tiwari's raw data); every statement in the resulting text blocks was checked against the original sentence, and bibliographic details against publisher and database pages. Errors found are listed in the related row: `ai_log/ai_log.md` (7 Dec 2026).
+
+```text
+[prompt, verbatim]
+```
+
+---
+
 ## [Task] (Luca)
 
 <!-- Template: who used the prompt, which tool and model, branch / PR, and how the result was checked. Then the prompt verbatim in a text block. Delete this comment. -->
