@@ -212,18 +212,27 @@ Luca: aber auch entgegen der begründung immer oder? er argumentiert ja nicht mi
 
 ## Literature research
 
-Instructions given by Kim to Claude (claude.ai) and ChatGPT for the literature research and the literature sections of the paper (sections 2.1, 2.2, 5.1 and 5.2, Table 1). The prompts below are reconstructed from the chat and condensed, not verbatim; they show the sequence of the work. Every source was opened and read by Kim (incl. Tiwari's raw data); every statement in the resulting text blocks was checked against the original sentence, and bibliographic details against publisher and database pages. Errors found are listed in the related row: `ai_log/ai_log.md` (7 Dec 2026).
+Instructions given by Kim to Claude (claude.ai) and ChatGPT for the literature research and the literature sections of the paper (sections 2.1, 2.2, 5.1 and 5.2, Table 1), up to 7 Dec 2026. Two prompts are verbatim (in German, as given); the other steps are reconstructed from the chat and condensed, not verbatim.
+
+Every source was opened and read by Kim (incl. Tiwari's raw data); every statement in the resulting text blocks was checked against the original sentence, and bibliographic details against publisher and database pages. Errors found are listed in the related row: `ai_log/ai_log.md` (7 Dec 2026).
+
+Verbatim:
 
 ```text
-1. Search for first literature on our research question (do LLM advisors chase past returns when choosing among index funds with identical holdings?). For each study, summarize what it is about: question, design, sample and main result. Then let's check together how well each study fits our design and what it adds.
+5. Stelle kritische Rückfragen zu den Quellen: Stichprobe, Methode,
+   Begriffe, Übertragbarkeit auf LLMs. Prüfe jede Zahl und jede Aussage am
+   Originaltext, nicht an Zusammenfassungen.
 
-2. I have sent you a few sources that I found myself. What do you think of them: what do they show, and how well do they fit our study?
+6. Wenn wir Paper und Report schreiben: Schlag vor, wo und wie wir jede
+   Quelle einbauen. Gib mir für jede Stelle den genauen Satz auf Englisch,
+   wie er im Paper stehen soll, mit dem Originalsatz aus der Quelle
+   daneben, damit ich den Wortlaut selbst prüfen kann.
+```
 
-3. ChatGPT said the following about these sources: [...]. What do you think? Check each point against the original text before you agree or disagree.
+Reconstructed, not verbatim:
 
-4. Critical follow-up questions on the sources: Where exactly does the study say this? Is the sample described correctly? Does the result hold for our setting, or are we overstating it?
+```text
+Before: Search for first literature on our research question (do LLM advisors chase past returns when choosing among index funds with identical holdings?). For each study, summarize what it is about: question, design, sample and main result. Then let's check together how well each study fits our design and what it adds. – I have sent you a few sources that I found myself. What do you think of them? – ChatGPT said the following about these sources: [...]. What do you think? Check each point against the original text before you agree or disagree.
 
-5. For the paper and the report: suggest where and how to integrate each source.
-
-6. Check how we integrated the sources. For every sentence in our paper and report that cites a source, give me: the passage from the source with its page or section, so that I can find it myself; our sentence as it stands in our text; a short comment on why the source fits at this point; and whether we have paraphrased the source sufficiently.
+After: Now check how we integrated the sources into the paper and the report. For each citation, give me (a) the passage from the source and its page, so that I can find it, (b) the wording of our sentence as it stands in our text, (c) a brief justification of how the source supports our claim at this point, and (d) whether we paraphrased enough or stayed too close to the original wording.
 ```
