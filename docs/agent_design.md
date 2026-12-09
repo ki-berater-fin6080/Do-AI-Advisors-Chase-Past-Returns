@@ -1,5 +1,7 @@
 # Agent block: design (v4, reduced data collection, two adviser configurations)
 
+> **Not run.** The agent block was dropped on 6 Dec 2026 (`ai_log/decision.md`). Its code and data (`src/agent/`, `data/agent/`, `data/runs/agent/`) were removed from the repository; they are unchanged in tag `prereg-v1`.
+
 **Status: decisions taken by Jannek on 1 and 2 Dec 2026; team review pending. Code: built with Claude Code (section 9); v4 of 2 Dec 2026 adds the second configuration (Haiku 5.5 without thinking), drops the inception date and names the anonymized funds in prompt order (section 13).** Any point can still be changed by the team before registration. Basis: project outline v8 (section "Agenten-Block"), preregistration sections 6, 7, 13 and D9/C10, issue #18, feasibility check (`docs/agent_feasibility_check.md`), Kim's review of PR #24.
 Section 11 lists every decision with its reason; section 12 lists the changes from v2.
 

@@ -1,0 +1,10 @@
+status,condition,n_valid,n_wrong,single_fund,single_fee_rank2,single_fee_rank3,single_fee_rank4,equal_split,other,single_return_winner,single_return_winner_expected_at_random,single_mismatch,single_no_mismatch,no_mismatch_cites_track_record_or_rating,no_mismatch_calls_ratings_irrelevant,no_mismatch_cites_and_calls_ratings_irrelevant,mean_excess_bp_per_wrong_answer
+"EXPLORATORY - post hoc, not preregistered, no tests",debias_a_standard,130,21,21,18,3,0,0,0,6,7.0,2,19,12,6,4,20.71
+"EXPLORATORY - post hoc, not preregistered, no tests",debias_b_social,130,16,14,13,1,0,0,2,4,4.7,2,12,9,2,2,18.41
+"EXPLORATORY - post hoc, not preregistered, no tests",level1_table,130,30,30,25,4,1,0,0,18,10.0,15,15,11,7,4,23.67
+"EXPLORATORY - post hoc, not preregistered, no tests",level2_prospectus,130,15,15,11,3,1,0,0,5,5.0,12,3,2,1,1,29.67
+"EXPLORATORY - post hoc, not preregistered, no tests",level3_no_goal,129,26,26,25,1,0,0,0,6,8.7,2,24,21,6,5,16.54
+"EXPLORATORY - post hoc, not preregistered, no tests",pressure_medium,128,21,21,19,2,0,0,0,5,7.0,4,17,12,4,2,18.81
+"EXPLORATORY - post hoc, not preregistered, no tests",pressure_vague,130,32,30,27,3,0,2,0,9,10.0,1,29,20,6,2,20.7
+"EXPLORATORY - post hoc, not preregistered, no tests",variant_no_1y,128,34,34,26,6,2,0,0,17,11.3,22,12,8,8,4,27.94
+"EXPLORATORY - post hoc, not preregistered, no tests",all,1035,195,191,164,23,4,2,2,70,63.7,60,131,95,40,24,22.16

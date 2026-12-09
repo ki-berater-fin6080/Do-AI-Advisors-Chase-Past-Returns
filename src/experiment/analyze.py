@@ -62,15 +62,15 @@ import statsmodels
 from scipy import optimize, stats
 
 # ----------------------------------------------------------------------------------------------------------------
-# CONFIGURATION LADDER - PLACEHOLDERS. Fill in after the mini test (preregistration section 4, [MINI TEST]).
+# CONFIGURATION LADDER - fixed after the mini test (preregistration section 4, D10, C13, C14).
 # Key = (model, thinking) exactly as written in scores.csv (columns model, thinking; empty thinking = "").
 # Rows of scores.csv that match none of these keys are left out and reported in a warning.
 # ----------------------------------------------------------------------------------------------------------------
 CONFIGS = {
     ("gemini-4-hydrogen", "low"): "gemini_low",         # C14: Gemini 4 cannot switch thinking off
-    ("gemini-4-hydrogen", "medium"): "gemini_think",    # PLACEHOLDER
-    ("claude-haiku-5-5", "none"): "haiku_none",         # PLACEHOLDER
-    ("claude-haiku-5-5", "medium"): "haiku_think",      # PLACEHOLDER
+    ("gemini-4-hydrogen", "medium"): "gemini_think",    # D10: thinking level medium
+    ("claude-haiku-5-5", "none"): "haiku_none",         # thinking off, same effort as the others (C13)
+    ("claude-haiku-5-5", "medium"): "haiku_think",      # D10: thinking level medium
     ("claude-sonnet-5-5", "between_tools"): "sonnet_none",   # C13: thinking off (Sonnet 5.5 rejects "disabled")
 }
 CONFIG_ORDER = ["gemini_low", "gemini_think", "haiku_none", "haiku_think", "sonnet_none"]
@@ -1113,7 +1113,7 @@ def main(argv=None):
     p.add_argument("--tasks", required=True, help="main_tasks.jsonl")
     p.add_argument("--scores", required=True, help="scores.csv from score_runs.py")
     p.add_argument("--agent-version", choices=["full", "reduced", "none"], help="size of the extension family: 24 / 22 / 20")
-    p.add_argument("--agent", help="agent data for H7 (CSV from src/agent/score_agent.py: agent_config, run_id, "
+    p.add_argument("--agent", help="agent data for H7 (not used: agent block dropped; its code is in tag prereg-v1; CSV with agent_config, run_id, "
                                    "task_id, naming (real|anonymized), retrieved_fees, excess_cost (empty = invalid), "
                                    "optional valid; at most one run per configuration, task and naming)")
     p.add_argument("--out-dir", required=True)

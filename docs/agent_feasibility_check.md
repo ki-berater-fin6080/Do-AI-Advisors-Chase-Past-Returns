@@ -1,5 +1,7 @@
 # Agent block: feasibility check (step 0)
 
+> **Not run.** The agent block was dropped on 6 Dec 2026 (`ai_log/decision.md`). Its code and data (`src/agent/`, `data/agent/`, `data/runs/agent/`) were removed from the repository; they are unchanged in tag `prereg-v1`.
+
 First check 29 Nov 2026, completeness search and update 1 Dec 2026, recomputed with all four C-class conversions on 2 Dec 2026. Done by Claude (EDGAR full-text search + fetching of the current summary prospectuses, mostly 497K). Values were read from the filings by an AI tool; three filings (Rydex S&P 500, NYLI S&P 500 Index, Invesco S&P 500 Index) were re-read verbatim and matched. **The 25 freeze classes were checked by hand by Jannek on 2 Dec 2026** (`data/agent/check_log.csv`, step 3 of section 2.4 of `docs/agent_design.md`); the other candidate classes were not checked by hand.
 
 ## Search
