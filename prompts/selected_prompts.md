@@ -212,7 +212,7 @@ Luca: aber auch entgegen der begründung immer oder? er argumentiert ja nicht mi
 
 ## Literature research
 
-Instructions given by Kim to Claude (claude.ai) and ChatGPT for the literature research and the literature sections of the paper (sections 2.1, 2.2, 5.1 and 5.2, Table 1), up to 7 Dec 2026. Two prompts are verbatim (in German, as given); the other steps are reconstructed from the chat and condensed, not verbatim.
+Instructions given to Claude (claude.ai) and ChatGPT for the literature research and the literature sections of the paper (sections 2.1, 2.2, 5.1 and 5.2, Table 1), up to 7 Dec 2026. Two prompts are verbatim (in German, as given); the other steps are reconstructed from the chat and condensed, not verbatim.
 
 Every source was opened and read by Kim (incl. Tiwari's raw data); every statement in the resulting text blocks was checked against the original sentence, and bibliographic details against publisher and database pages. Errors found are listed in the related row: `ai_log/ai_log.md` (7 Dec 2026).
 
