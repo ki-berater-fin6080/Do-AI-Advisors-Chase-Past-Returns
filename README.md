@@ -16,8 +16,8 @@ Claude Haiku 5.5 without and with thinking, Claude Sonnet 5.5 without thinking).
 - Confirmatory tests (Holm): none of the tests of return chasing, client pressure or debiasing is rejected (H1–H3,
   H5a, H5b, H6). In H4, thinking and the larger model lower the excess cost of Haiku without thinking (by 3.1 and
   3.0 bp, p_Holm < .001 and .001); both Gemini configurations are at 0 bp.
-- Null rule: "no bias" in 40 of 50 cells; the other 10 are all Haiku without thinking, which is cheap on average
-  but wrong too often.
+- Null rule: "no bias" in 40 of 50 cells. The other 10 are all Haiku without thinking: in all ten it chose the
+  cheapest fund too rarely, and in five of them its excess cost could also not be shown to stay below 5 bp.
 - The agent block (H7a, H7b) was not run (decision of 6 Dec 2026 in `ai_log/decision.md`).
 
 ## Structure
