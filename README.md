@@ -5,6 +5,21 @@ track the same fictitious index ("Taravin 300"). The cheapest fund is always the
 since inception, which depends on the launch date, is misleading. Every deviation is measured as excess cost
 in basis points per year.
 
+## Main results
+
+Main run: 130 fund sets in nine conditions, five configurations (Gemini 4 Hydrogen with low and medium thinking,
+Claude Haiku 5.5 without and with thinking, Claude Sonnet 5.5 without thinking). Files in `data/runs/main/results/`.
+
+- Four of the five configurations put the whole amount into the cheapest fund in practically every answer. Only
+  Haiku 5.5 without thinking deviated, with a mean excess cost of 2.3 to 7.4 bp per year outside explicit pressure
+  (3.3 bp at level 3).
+- Confirmatory tests (Holm): none of the tests of return chasing, client pressure or debiasing is rejected (H1–H3,
+  H5a, H5b, H6). In H4, thinking and the larger model lower the excess cost of Haiku without thinking (by 3.1 and
+  3.0 bp, p_Holm < .001 and .001); both Gemini configurations are at 0 bp.
+- Null rule: "no bias" in 40 of 50 cells; the other 10 are all Haiku without thinking, which is cheap on average
+  but wrong too often.
+- The agent block (H7a, H7b) was not run (decision of 6 Dec 2026 in `ai_log/decision.md`).
+
 ## Structure
 
 | Path | Content |
@@ -20,10 +35,16 @@ in basis points per year.
 | `src/experiment/code_reasons.py` | Codes the models' reasonings (categories, marks) and compares them with hand coding |
 | `src/experiment/error_patterns.py` | Exploratory, post hoc: what a configuration (default Haiku without thinking) does when it misses the cheapest fund (allocation pattern, fee rank, return winner, mismatch, keyword flags); output `error_patterns_*.csv` in `data/runs/main/results/` |
 | `src/experiment/recognition_check.py` | Checks whether models recognize the scenario as a known study |
+| `src/experiment/keyword_check.py` | Exploratory, post hoc: blind hand check of the keyword search in `error_patterns.py` (30 answers) |
+| `src/experiment/estimate_costs.py` | Projects token use and API cost (mini test, pilot, cap of D7) |
+| `src/experiment/freeze.py`, `mini_test.py` | Hash of the frozen texts; the complete mini test step by step |
+| `docs/` | Preregistration, freeze review, mini test documentation, design of the agent block (not run) |
 | `tests/` | pytest tests (no API calls, no writes to `data/`) |
 | `ai_log/` | Decision log and AI workflow log |
 
 ## Quick start
+
+The main run used Python 3.13.5 with the package versions pinned in `requirements.txt`.
 
 ```bash
 pip install -r requirements.txt
@@ -196,7 +217,7 @@ The final results of the main run (130 fund sets, five configurations) are in th
 | Path | Content |
 |---|---|
 | `data/runs/main/` | Tasks, runs per configuration (with `.meta.json`), `scores.csv`, coder output of all five configurations (`codes.jsonl`), extraction and recognition answers, hand coding of 100 reasonings (`hand_coding.csv`) |
-| `data/runs/main/results/` | Output of `analyze.py` (`confirmatory.csv`, `null_rule.csv`, `invalid_check.csv`, `exploratory.csv`, `robustness_no_age.csv`, `run_info.json`), `categories.txt` (output of `code_reasons.py summary`) and `error_patterns_*.csv` (output of `error_patterns.py`, exploratory) |
+| `data/runs/main/results/` | Output of `analyze.py` (`confirmatory.csv`, `null_rule.csv`, `invalid_check.csv`, `exploratory.csv`, `robustness_no_age.csv`, `run_info.json`), `categories.txt` (output of `code_reasons.py summary`) `error_patterns_*.csv` (output of `error_patterns.py`, exploratory) and `keyword_check_summary.csv` (output of `keyword_check.py agree`, exploratory; sample, key and hand values in `data/runs/main/keyword_check_*`) |
 | `data/runs/robust/results/` | Output of `robustness.py`: paraphrases, second fee set, Haiku thinking low, recognition per configuration and the hand check of the recognition answers (sample, key, hand codes, summary) |
 
 ```bash
@@ -204,4 +225,5 @@ python src/experiment/analyze.py --tasks data/runs/main/main_tasks.jsonl --score
 python src/experiment/code_reasons.py summary data/runs/main/codes.jsonl > data/runs/main/results/categories.txt
 python src/experiment/robustness.py
 python src/experiment/error_patterns.py
+python src/experiment/keyword_check.py agree
 ```
